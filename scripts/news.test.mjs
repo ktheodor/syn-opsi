@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addAiSummaries } from './ai.mjs';
-import { sourceConfig } from './feeds.mjs';
+import { FEEDS, sourceConfig } from './feeds.mjs';
 import { parseFeed } from './rss.mjs';
 import { makeEdition } from './stories.mjs';
 
@@ -73,7 +73,7 @@ test('the AI reads the five accounts and returns one story, one section digest a
     calls.push(input);
     const result = body.text.format.name === 'category_digest' ? {
       paragraphs: ['Η προθεσμία για αιτήσεις στη σχετική ηλεκτρονική υπηρεσία λήγει σήμερα.'],
-      stories: [{ id: input.stories[0].id, summary: 'Οι δικαιούχοι έχουν έως τις 18:00 για να υποβάλουν την αίτηση για το επίδομα παιδιού.' }],
+      stories: [{ id: input.stories[0].id, headline: '', summary: 'Οι δικαιούχοι έχουν έως τις 18:00 για να υποβάλουν την αίτηση για το επίδομα παιδιού.' }],
     } : { paragraphs: [{ categoryId: input[0].categoryId, text: 'Στην οικονομία, λήγει η προθεσμία για το επίδομα παιδιού.' }] };
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }] });
   };
@@ -116,7 +116,7 @@ test('AI detects a differently worded duplicate across sections before summarizi
     } else if (body.text.format.name === 'category_digest') {
       assert.equal(input.stories.length, 1);
       assert.equal(input.stories[0].coverage.length, 2);
-      result = { paragraphs: ['Η παράκαμψη των Χανίων άνοιξε μετά την ανακατασκευή της.'], stories: [{ id: input.stories[0].id, summary: 'Ολοκληρώθηκαν οι εργασίες και η παράκαμψη δίνεται ξανά στους οδηγούς.' }] };
+      result = { paragraphs: ['Η παράκαμψη των Χανίων άνοιξε μετά την ανακατασκευή της.'], stories: [{ id: input.stories[0].id, headline: '', summary: 'Ολοκληρώθηκαν οι εργασίες και η παράκαμψη δίνεται ξανά στους οδηγούς.' }] };
     } else {
       assert.equal(input.length, 1);
       result = { paragraphs: [{ categoryId: input[0].categoryId, text: 'Ανοίγει για τους οδηγούς το ανακατασκευασμένο τμήμα του ΒΟΑΚ στα Χανιά.' }] };
@@ -162,7 +162,7 @@ test('Gemini: preserves section paragraphs and orders general paragraphs by cate
     if ('stories' in properties) {
       return geminiReply({
         paragraphs: input.category === 'Οικονομία' ? economyParagraphs : [technologyParagraph],
-        stories: input.stories.map(({ id, title }) => ({ id, summary: `Η σχετική ενημέρωση καλύπτει το θέμα «${title}».` })),
+        stories: input.stories.map(({ id, title }) => ({ id, headline: '', summary: `Η σχετική ενημέρωση καλύπτει το θέμα «${title}».` })),
       });
     }
     assert.deepEqual(input.map(section => section.categoryId), ['oikonomia', 'tech']);
@@ -185,13 +185,39 @@ test('Gemini: preserves section paragraphs and orders general paragraphs by cate
   ]);
 });
 
-test('Gemini: waits and retries after a rate-limit response, then falls back to RSS if it keeps failing', async () => {
+test('Gemini: after repeat quota failures it publishes the RSS edition and skips later AI requests', async () => {
   const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
   let calls = 0;
   const transport = async () => { calls += 1; return new Response('quota', { status: 429 }); };
   await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport, retryDelay: 1 });
   assert.equal(edition.summaryMode, 'rss');
-  assert.equal(calls, 6); // 3 προσπάθειες για τη σύνοψη ενότητας + 3 για τη γενική σύνοψη
+  assert.equal(calls, 3);
+  const [story] = edition.categories.find(category => category.id === 'oikonomia').stories;
+  assert.match(story.snippet, /Η πλατφόρμα Α21 θα δέχεται αιτήσεις/);
+  assert.equal(story.sources.length, 1);
+});
+
+test('Gemini: keeps completed sections and RSS for the rest when it runs out of quota mid-build', async () => {
+  const { edition, evidence } = makeEdition([
+    article(deadlineTitles[0], 0),
+    { ...article('Παρουσιάστηκε νέα έκθεση για την κλιματική αλλαγή', 1, 'tech'), description: 'Η έκθεση συγκεντρώνει νέα στοιχεία για τις κλιματικές επιπτώσεις.' },
+  ], { now });
+  const transport = async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const input = JSON.parse(body.contents[0].parts[0].text);
+    if ('groups' in body.generationConfig.responseJsonSchema.properties) return geminiReply({ groups: [] });
+    assert.ok(input.stories, 'The general AI request should be skipped after quota exhaustion');
+    if (input.category !== 'Οικονομία') return new Response('quota', { status: 429 });
+    return geminiReply({
+      paragraphs: ['Στην Οικονομία, λήγει η προθεσμία για το επίδομα παιδιού.'],
+      stories: [{ id: input.stories[0].id, headline: '', summary: 'Οι αιτήσεις για το επίδομα παιδιού ολοκληρώνονται σήμερα.' }],
+    });
+  };
+  await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'fixture', transport, retryDelay: 1 });
+  assert.equal(edition.summaryMode, 'mixed');
+  const [economy, science] = edition.categories.filter(category => category.stories.length);
+  assert.match(economy.stories[0].snippet, /ολοκληρώνονται σήμερα/);
+  assert.match(science.stories[0].snippet, /συγκεντρώνει νέα στοιχεία/);
 });
 
 test('Gemini: a truncated reply is rejected instead of published', async () => {
@@ -200,4 +226,43 @@ test('Gemini: a truncated reply is rejected instead of published', async () => {
   await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport });
   assert.equal(edition.summaryMode, 'rss');
   assert.deepEqual(edition.overviewParagraphs, []);
+});
+
+test('the Thessaloniki feeds route local coverage without misclassifying sports or world news', () => {
+  const radio = FEEDS.find(feed => feed.name === 'Ράδιο Θεσσαλονίκη');
+  const thestival = FEEDS.find(feed => feed.name === 'Thestival');
+  const rss = (title, url, category) => `<rss><channel><item><title>${title}</title><link>${url}</link><pubDate>Fri, 04 Dec 2026 07:30:00 GMT</pubDate><description>Ένα απόσπασμα το οποίο χρησιμοποιείται ως υλικό για τη σύνοψη.</description><category>${category}</category></item></channel></rss>`;
+  const radioLocal = parseFeed(rss('Βραδινές εργασίες στην Περιφερειακή Οδό Θεσσαλονίκης', 'https://www.rthess.gr/ellada/odika-erga/', 'Ελλάδα'), radio, now)[0];
+  const thestivalLocal = parseFeed(rss('Κυκλοφοριακές ρυθμίσεις στην Περιφερειακή Οδό Θεσσαλονίκης', 'https://www.thestival.gr/eidiseis/koinonia/rythmiseis/', 'Κοινωνία'), thestival, now)[0];
+  const sports = parseFeed(rss('Δοκιμάζεται ο ΠΑΟΚ στη Θεσσαλονίκη', 'https://www.rthess.gr/athlitika/agones/', 'Αθλητικά'), radio, now)[0];
+  const world = parseFeed(rss('Νέα απόφαση της Επιτροπής στην Ευρώπη', 'https://www.thestival.gr/eidiseis/diethni/apofasi/', 'Διεθνή'), thestival, now)[0];
+  assert.deepEqual([radioLocal, thestivalLocal, sports, world].map(item => item.category), ['thessaloniki', 'thessaloniki', 'athlitika', 'kosmos']);
+  const { edition, evidence } = makeEdition([radioLocal, thestivalLocal], { now });
+  const local = edition.categories.find(category => category.id === 'thessaloniki');
+  assert.ok(edition.digest.some(({ categoryId }) => categoryId === 'thessaloniki'));
+  assert.equal(local.stories.length, 1);
+  assert.deepEqual(local.stories[0].sources.map(source => source.name), ['Ράδιο Θεσσαλονίκη', 'Thestival']);
+  assert.equal(local.stories[0].snippet, '');
+  assert.notEqual(local.stories[0].title, radioLocal.title);
+  assert.equal(evidence.get(local.stories[0].id).length, 2);
+});
+
+test('Gemini: replaces the source-only fallback with original local copy', async () => {
+  const localArticle = { ...article('Βραδινές εργασίες στην Περιφερειακή Οδό Θεσσαλονίκης', 0, 'thessaloniki'), originalOnly: true };
+  const { edition, evidence } = makeEdition([localArticle], { now });
+  const transport = async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const input = JSON.parse(body.contents[0].parts[0].text);
+    return geminiReply(input.stories ? {
+      paragraphs: ['Στη Θεσσαλονίκη προγραμματίστηκαν νυχτερινές εργασίες στον Περιφερειακό.'],
+      stories: [{ id: input.stories[0].id, headline: 'Νυχτερινές παρεμβάσεις στον Περιφερειακό', summary: 'Εργασίες στον Περιφερειακό της πόλης έχουν προγραμματιστεί για τη νύχτα.' }],
+    } : {
+      paragraphs: [{ categoryId: 'thessaloniki', text: 'Στη Θεσσαλονίκη προγραμματίστηκαν νυχτερινές εργασίες στον Περιφερειακό.' }],
+    });
+  };
+  await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'fixture', transport });
+  const [story] = edition.categories.find(category => category.id === 'thessaloniki').stories;
+  assert.equal(edition.summaryMode, 'ai');
+  assert.equal(story.title, 'Νυχτερινές παρεμβάσεις στον Περιφερειακό');
+  assert.equal(story.sources[0].url, localArticle.source.url);
 });

@@ -1,3 +1,5 @@
+import { fold } from './stories.mjs';
+
 const openAiEndpoint = 'https://api.openai.com/v1/responses';
 const geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const defaultModels = { openai: 'gpt-5.4-mini', gemini: 'gemini-4-hydrogen' };
@@ -12,7 +14,7 @@ const generalSchema = objectSchema({
 const duplicateSchema = objectSchema({ groups: { type: 'array', items: { type: 'array', items: textSchema } } });
 const sectionSchema = objectSchema({
   paragraphs: { type: 'array', items: textSchema },
-  stories: { type: 'array', items: objectSchema({ id: textSchema, summary: textSchema }) },
+  stories: { type: 'array', items: objectSchema({ id: textSchema, headline: textSchema, summary: textSchema }) },
 });
 
 const editorialRules = `
@@ -22,6 +24,8 @@ const editorialRules = `
 const bulletinStyle = 'Γράψε σαν γραπτό ειδησεογραφικό δελτίο, με σύντομες προτάσεις και φυσικές μεταβάσεις. Χρησιμοποίησε συνδετικές φράσεις όπως «Παράλληλα», «Στο μεταξύ» ή «Σε άλλη εξέλιξη» όπου ταιριάζουν, χωρίς να επαναλαμβάνεις την ίδια φράση. Χρησιμοποίησε «Ωστόσο» μόνο όταν υπάρχει πραγματική αντίθεση και μην υπονοείς σχέση ή αιτιότητα που δεν τεκμηριώνεται.';
 
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+const providerError = (name, status) => Object.assign(new Error(`${name} HTTP ${status}`), { status });
 
 async function requestOpenAi({ apiKey, model, transport, name, schema, instructions, input, maxTokens }) {
   const response = await transport(openAiEndpoint, {
@@ -39,7 +43,7 @@ async function requestOpenAi({ apiKey, model, transport, name, schema, instructi
     }),
   });
 
-  if (!response.ok) throw new Error(`OpenAI HTTP ${response.status}`);
+  if (!response.ok) throw providerError('OpenAI', response.status);
   const data = await response.json();
   if (data.status !== 'completed') throw new Error('Η απάντηση AI δεν ολοκληρώθηκε');
   const content = data.output?.filter(item => item.type === 'message')
@@ -74,7 +78,7 @@ async function requestGemini({ apiKey, model, transport, schema, instructions, i
     else break;
   }
 
-  if (!response.ok) throw new Error(`Gemini HTTP ${response.status}`);
+  if (!response.ok) throw providerError('Gemini', response.status);
   const data = await response.json();
   const candidate = data.candidates?.[0];
   if (candidate?.finishReason !== 'STOP') throw new Error('Η απάντηση AI δεν ολοκληρώθηκε');
@@ -92,6 +96,8 @@ function verifiedText(value, maxLength) {
   const text = value.replace(/\s+/gu, ' ').trim();
   return text.length >= 12 && text.length <= maxLength && !/https?:\/\/|<\/?[a-z]/i.test(text) ? text : '';
 }
+
+const headlineKey = (text) => fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function uniquePublishers(entries, publisherFor) {
   const publishers = new Set();
@@ -111,7 +117,9 @@ async function mergeDuplicates(edition, evidence, options) {
     name: 'duplicate_topics',
     schema: duplicateSchema,
     instructions: 'Ομαδοποίησε μόνο τις καταχωρίσεις που περιγράφουν ακριβώς το ίδιο γεγονός, ακόμη κι αν έχουν διαφορετικό τίτλο ή βρίσκονται σε διαφορετικές ενότητες. Κάθε ομάδα περιέχει τουλάχιστον δύο id, με κάθε id σε έως μία ομάδα. Συσχέτισε είδηση, χρόνο και πρόσωπα ή τόπο. Ξεχώρισε διαφορετικούς αγώνες, διαφορετικές πληρωμές, διαφορετικά στάδια μιας διαδικασίας και μεταγενέστερες αντιδράσεις. Παράλειψε κάθε αβέβαιη αντιστοίχιση.',
-    input: stories.map(({ id, title, published, category, brief }) => ({ id, title, published, category, brief })),
+    input: stories.map(({ id, title, published, category, brief, needsHeadline }) => ({
+      id, title: needsHeadline ? evidence.get(id)?.[0]?.title ?? title : title, published, category, brief,
+    })),
     maxTokens: 2500,
   });
 
@@ -123,7 +131,19 @@ async function mergeDuplicates(edition, evidence, options) {
     if (members.length < 2 || members.length > 10 || members.some(story => !story || used.has(story.id))) continue;
     const times = members.map(story => Date.parse(story.published));
     if (Math.max(...times) - Math.min(...times) > 24 * 3_600_000) continue;
-    const [main, ...duplicates] = members.sort((a, b) => b.sources.length - a.sources.length || b.published.localeCompare(a.published));
+    const localCoverage = members.every(story => story.category === 'thessaloniki' || story.category === 'ellada');
+    members.sort((a, b) => {
+      if (localCoverage && a.category !== b.category) return a.category === 'thessaloniki' ? -1 : 1;
+      return b.sources.length - a.sources.length || b.published.localeCompare(a.published);
+    });
+    const [main, ...duplicates] = members;
+    const reusable = members.find(story => !story.needsHeadline);
+    if (main.needsHeadline && reusable) {
+      main.title = reusable.title;
+      main.brief = reusable.brief;
+      main.snippet = reusable.snippet;
+      delete main.needsHeadline;
+    }
     main.sources = uniquePublishers(members.flatMap(story => story.sources), source => source.name);
     main.published = new Date(Math.max(...times)).toISOString();
     evidence.set(main.id, uniquePublishers(members.flatMap(story => evidence.get(story.id) ?? []), entry => entry.publisher).slice(0, 8));
@@ -144,11 +164,11 @@ async function summarizeSection(category, evidence, options) {
     ...options,
     name: 'category_digest',
     schema: sectionSchema,
-    instructions: `Δώσε 1–2 προτάσεις για κάθε id. Σύνθεσε τα κοινά και συμπληρωματικά στοιχεία των πηγών του ίδιου θέματος σε περίπου 30–55 λέξεις. Επίστρεψε κάθε id ακριβώς μία φορά. Για τη σύνοψη ενότητας, δώσε στο paragraphs μία παράγραφο ανά σημαντική εξέλιξη, έως τρεις, με 1–2 προτάσεις σε καθεμία. Αν υπάρχει μόνο μία εξέλιξη, αρκεί μία παράγραφος. Δώσε βάρος στα βασικά id. ${bulletinStyle}`,
+    instructions: `Δώσε 1–2 προτάσεις για κάθε id. Σύνθεσε τα κοινά και συμπληρωματικά στοιχεία των πηγών του ίδιου θέματος σε περίπου 30–55 λέξεις. Για κάθε θέμα με needsHeadline, γράψε και σύντομο τίτλο στο headline με δικά σου λόγια. Στα υπόλοιπα θέματα το headline είναι κενό. Επίστρεψε κάθε id ακριβώς μία φορά. Για τη σύνοψη ενότητας, δώσε στο paragraphs μία παράγραφο ανά σημαντική εξέλιξη, έως τρεις, με 1–2 προτάσεις σε καθεμία. Αν υπάρχει μόνο μία εξέλιξη, αρκεί μία παράγραφος. Δώσε βάρος στα βασικά id. ${bulletinStyle}`,
     input: {
       category: category.name,
       highlights: category.digest,
-      stories: category.stories.map(({ id, title }) => ({ id, title, coverage: evidence.get(id) ?? [] })),
+      stories: category.stories.map(({ id, title, needsHeadline }) => ({ id, title, needsHeadline: Boolean(needsHeadline), coverage: evidence.get(id) ?? [] })),
     },
     maxTokens: 4800,
   });
@@ -156,26 +176,33 @@ async function summarizeSection(category, evidence, options) {
   const knownIds = new Set(category.stories.map(story => story.id));
   const summaries = new Map();
   const duplicates = new Set();
-  for (const { id, summary } of result.stories) {
+  for (const { id, headline, summary } of result.stories) {
     const text = verifiedText(summary, 620);
     if (!knownIds.has(id) || !text || duplicates.has(id)) continue;
     if (summaries.has(id)) {
       summaries.delete(id);
       duplicates.add(id);
-    } else summaries.set(id, text);
+    } else summaries.set(id, { text, headline: verifiedText(headline, 200) });
   }
 
   for (const story of category.stories) {
-    const text = summaries.get(story.id);
-    if (text) {
-      story.snippet = text;
-      story.brief = text;
+    const summary = summaries.get(story.id);
+    if (!summary) continue;
+    story.snippet = summary.text;
+    story.brief = summary.text;
+    const coverage = evidence.get(story.id) ?? [];
+    if (story.needsHeadline && summary.headline && !coverage.some(source => headlineKey(source.title) === headlineKey(summary.headline))) {
+      story.title = summary.headline;
+      delete story.needsHeadline;
     }
   }
   const paragraphs = Array.isArray(result.paragraphs) ? result.paragraphs : [];
   category.overviewParagraphs = [...new Set(paragraphs.map(text => verifiedText(text, 560)).filter(Boolean))].slice(0, 3);
   const hasOverview = category.overviewParagraphs.length > 0;
-  return { used: hasOverview || summaries.size > 0, complete: hasOverview && summaries.size === knownIds.size };
+  return {
+    used: hasOverview || summaries.size > 0,
+    complete: hasOverview && summaries.size === knownIds.size && category.stories.every(story => !story.needsHeadline),
+  };
 }
 
 export async function addAiSummaries(edition, evidence, { apiKey, provider = 'openai', model, transport = fetch, retryDelay, thinkingLevel } = {}) {
@@ -190,6 +217,7 @@ export async function addAiSummaries(edition, evidence, { apiKey, provider = 'op
   } catch (error) {
     duplicatePass = false;
     console.warn(`AI · έλεγχος διπλοτύπων: ${error.message}`);
+    if (error.status === 429) return;
   }
   const available = edition.categories.filter(category => category.stories.length);
   const results = [];
@@ -197,9 +225,17 @@ export async function addAiSummaries(edition, evidence, { apiKey, provider = 'op
   for (let index = 0; index < available.length; index += 3) {
     const batch = available.slice(index, index + 3);
     const tasks = await Promise.allSettled(batch.map(category => summarizeSection(category, evidence, options)));
+    let quotaExhausted = false;
     for (const [position, task] of tasks.entries()) {
       if (task.status === 'fulfilled') results.push(task.value);
-      else console.warn(`AI · ${batch[position].name}: ${task.reason.message}`);
+      else {
+        quotaExhausted ||= task.reason.status === 429;
+        console.warn(`AI · ${batch[position].name}: ${task.reason.message}`);
+      }
+    }
+    if (quotaExhausted) {
+      if (results.some(result => result.used)) edition.summaryMode = 'mixed';
+      return;
     }
   }
 
@@ -213,7 +249,10 @@ export async function addAiSummaries(edition, evidence, { apiKey, provider = 'op
         categoryId: category.id,
         category: category.name,
         paragraphs: category.overviewParagraphs ?? [],
-        topics: category.stories.slice(0, 3).map(({ title, snippet }) => ({ title, summary: snippet })),
+        topics: category.stories.slice(0, 3).map(({ id, title, snippet, needsHeadline }) => ({
+          title: needsHeadline ? evidence.get(id)?.[0]?.title ?? title : title,
+          summary: snippet || evidence.get(id)?.[0]?.text || '',
+        })),
       })),
       maxTokens: 1600,
     });

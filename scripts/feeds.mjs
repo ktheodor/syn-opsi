@@ -1,11 +1,12 @@
 export const CATEGORIES = [
-  { id: 'ellada', name: 'Ελλάδα', labels: ['ellada', 'greece', 'society', 'koinonia', 'weather', 'ελλαδα', 'κοινωνια', 'καιρος', 'ερτ3'] },
-  { id: 'politiki', name: 'Πολιτική', labels: ['politiki', 'politics', 'πολιτικη', 'πολιτικη γραμματεια', 'κομματα', 'αντιπολιτευση'] },
+  { id: 'ellada', name: 'Ελλάδα', labels: ['ellada', 'greece', 'society', 'koinonia', 'weather', 'astynomika', 'dikastika', 'autodioikisi', 'draseis-polis', 'ελλαδα', 'κοινωνια', 'καιρος', 'ερτ3'] },
+  { id: 'thessaloniki', name: 'Θεσσαλονίκη', labels: ['thessaloniki', 'thessnews', 'θεσσαλονικη'] },
+  { id: 'politiki', name: 'Πολιτική', labels: ['politiki', 'politics', 'politiki-arthra-apopseis', 'πολιτικη', 'πολιτικη γραμματεια', 'κομματα', 'αντιπολιτευση'] },
   { id: 'kosmos', name: 'Κόσμος', labels: ['kosmos', 'world', 'diethni', 'international', 'κοσμοσ', 'διεθνη', 'διεθνη νεα', 'ευρωπη'] },
-  { id: 'oikonomia', name: 'Οικονομία', labels: ['oikonomia', 'economy', 'finance', 'financial', 'business', 'markets', 'money', 'οικονομια', 'οικονομια & αγορεσ', 'διεθνησ οικονομια', 'χρημα', 'αγορεσ', 'επιχειρησεισ', 'χρηματιστηριο'] },
-  { id: 'tech', name: 'Τεχνολογία & Επιστήμη', labels: ['tech', 'techscience', 'technology', 'science', 'in-science', 'epistimi', 'tech & science', 'τεχνολογια', 'τεχνολογια & επιστημη', 'επιστημη & τεχνολογια', 'επιστημη', 'διαστημα'] },
+  { id: 'oikonomia', name: 'Οικονομία', labels: ['oikonomia', 'economy', 'finance', 'financial', 'business', 'business-oikonomia', 'markets', 'money', 'οικονομια', 'οικονομια & αγορεσ', 'διεθνησ οικονομια', 'χρημα', 'αγορεσ', 'επιχειρησεισ', 'χρηματιστηριο'] },
+  { id: 'tech', name: 'Τεχνολογία & Επιστήμη', labels: ['tech', 'techscience', 'technology', 'technologia', 'science', 'in-science', 'epistimi', 'epistimi-ygeia-technologia', 'tech & science', 'τεχνολογια', 'τεχνολογια & επιστημη', 'επιστημη & τεχνολογια', 'επιστημη', 'διαστημα'] },
   { id: 'paideia', name: 'Παιδεία', labels: ['paideia', 'education', 'ekpaideysi', 'ekpaideusi', 'ekpaidefsi', 'παιδεια', 'εκπαιδευση', 'σχολεια', 'πανελληνιεσ'] },
-  { id: 'politismos', name: 'Πολιτισμός', labels: ['politismos', 'culture', 'arts', 'music', 'cinema', 'theater', 'theatre', 'tehnes', 'πολιτισμοσ', 'τεχνεσ', 'μουσικη', 'θεατρο', 'κινηματογραφοσ', 'βιβλιο'] },
+  { id: 'politismos', name: 'Πολιτισμός', labels: ['politismos', 'politismos-ekdiloseis', 'culture', 'arts', 'music', 'cinema', 'theater', 'theatre', 'tehnes', 'πολιτισμοσ', 'τεχνεσ', 'μουσικη', 'θεατρο', 'κινηματογραφοσ', 'βιβλιο'] },
   { id: 'athlitika', name: 'Αθλητικά', labels: ['athlitika', 'athlitismos', 'sports', 'αθλητικα', 'αθλητισμοσ', 'αθλητισμοσ & σπορ', 'σπορ', 'μπασκετ', 'ποδοσφαιρο'] },
 ];
 
@@ -24,6 +25,8 @@ export const FEEDS = [
   { name: 'Δημοκρατία', url: 'https://www.dimokratia.gr/feed/' },
   { name: 'Ελεύθερος Τύπος', url: 'https://eleftherostypos.gr/feed' },
   { name: 'Esos', url: 'https://www.esos.gr/rss.xml', category: 'paideia' },
+  { name: 'Ράδιο Θεσσαλονίκη', url: 'https://www.rthess.gr/feed/', originalOnly: true },
+  { name: 'Thestival', url: 'https://www.thestival.gr/eidiseis/feed/', originalOnly: true },
   { name: 'in.gr', url: 'https://www.in.gr/feed/' },
   { name: 'in.gr', url: 'https://www.in.gr/world/feed/', category: 'kosmos' },
   { name: 'in.gr', url: 'https://www.in.gr/sports/feed/', category: 'athlitika' },

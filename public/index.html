@@ -26,6 +26,7 @@ a{color:inherit}
 .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
 header.top{border-bottom:3px double var(--ink);padding:22px 0 14px;text-align:center}
 .brand{font:700 clamp(2rem,5vw,3.2rem)/1.05 var(--serif);margin:0;letter-spacing:-.01em}
+.brand a{text-decoration:none}
 .dateline{color:var(--muted);font-size:.9rem;margin-top:6px}
 nav.sections{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--rule)}
 nav.sections .wrap{display:flex;gap:6px;overflow-x:auto;padding-top:8px;padding-bottom:8px;scrollbar-width:thin}
@@ -74,7 +75,7 @@ footer{border-top:1px solid var(--rule);padding:20px 0 40px;color:var(--muted);f
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <h1 class="brand">Η Σύνοψη</h1>
+  <h1 class="brand"><a href="#geniki">Η Σύνοψη</a></h1>
   <div class="dateline" id="dateline" role="status">Φόρτωση…</div>
 </div></header>
 <nav class="sections" aria-label="Τομείς"><div class="wrap" id="nav"></div></nav>
@@ -144,7 +145,7 @@ function anchorId(){
 }
 
 function markActiveSection(){
-  const current = document.getElementById(anchorId())?.closest("section")?.id ?? "geniki";
+  const current = document.getElementById(anchorId())?.closest("section")?.id;
   for (const link of document.querySelectorAll("#nav a")) {
     const active = link.getAttribute("href") === `#${current}`;
     link.classList.toggle("on", active);
@@ -157,7 +158,7 @@ function render(data){
   const updated = new Date(data.updated);
   $("#dateline").textContent = `${calendar.format(updated)} · ${data.demo ? "Δείγμα από τις" : "Έκδοση στις"} ${clock.format(updated)}`;
   const cats = data.categories.map(c => ({...c,stories:c.stories.map((s,i) => ({...s,id:s.id ?? `thema-${c.id}-${i}`}))}));
-  $("#nav").innerHTML = '<a href="#geniki">Γενική σύνοψη</a>' + cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
+  $("#nav").innerHTML = cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
   $("#main").innerHTML = generalDigest(cats,data) + cats.map(category => section(category,data.links)).join("");
   markActiveSection();
   document.getElementById(anchorId())?.scrollIntoView();

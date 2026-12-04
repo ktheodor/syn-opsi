@@ -3,6 +3,7 @@ import { fold } from './stories.mjs';
 
 const hour = 3_600_000;
 const categoryByLabel = new Map(CATEGORIES.flatMap(category => category.labels.map(label => [label, category.id])));
+const thessalonikiPlaces = /θεσσαλονικ|καλαμαρια|ευοσμ|κορδελι|ωραιοκαστρ|χορτιατ|λαγκαδα|αμπελοκηπων[ -]+μενεμενησ|νεαπολησ[ -]+συκεων/u;
 const htmlEntities = {
   amp: '&', apos: "'", quot: '"', lt: '<', gt: '>', nbsp: ' ', ndash: '–', mdash: '—',
   hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', laquo: '«', raquo: '»', euro: '€',
@@ -49,11 +50,13 @@ function getLink(item, feed) {
   }
 }
 
-function categoryOf(item, url, assigned) {
+function categoryOf(item, url, assigned, title) {
   const path = url.pathname.split('/').filter(Boolean).slice(0, -1);
-  const labels = fields(item, 'category').map(plainText);
+  const labels = fields(item, 'category').map(value => fold(plainText(value)));
   if (path.some(value => /^(?:advertorial|sponsored|opinion|apopseis|stiles|blogs|english|gift-guide|podcasts?|videos)$/i.test(value))) return null;
-  return assigned ?? [...path.reverse(), ...labels].map(value => categoryByLabel.get(fold(value))).find(Boolean);
+  const category = assigned ?? [...path.reverse().map(fold), ...labels].map(value => categoryByLabel.get(value)).find(Boolean);
+  if (category === 'ellada' && (thessalonikiPlaces.test(fold(title)) || labels.includes('θεσσαλονικη'))) return 'thessaloniki';
+  return category;
 }
 
 export function parseFeed(xml, feed, now = Date.now()) {
@@ -67,7 +70,7 @@ export function parseFeed(xml, feed, now = Date.now()) {
     const date = fields(item, 'pubDate')[0] ?? fields(item, 'published')[0] ?? fields(item, 'updated')[0] ?? fields(item, 'dc:date')[0];
     const time = Date.parse(date);
     if (!link || title.length < 8 || !Number.isFinite(time) || time < now - MAX_AGE_HOURS * hour || time > now + .25 * hour) continue;
-    const category = categoryOf(item, link, feed.category);
+    const category = categoryOf(item, link, feed.category, title);
     if (!category) continue;
 
     const body = plainText(fields(item, 'content:encoded')[0] ?? fields(item, 'content')[0] ?? '');
@@ -75,7 +78,7 @@ export function parseFeed(xml, feed, now = Date.now()) {
     if (fold(description).startsWith(fold(title))) description = description.slice(title.length).replace(/^[\s:;.,–—-]+/u, '');
     const material = body.length > description.length ? body : description;
     items.push({
-      title, category, time,
+      title, category, time, originalOnly: feed.originalOnly === true,
       description: description.split(' ').slice(0, 60).join(' '),
       evidence: material.split(' ').slice(0, 88).join(' '),
       source: { name: feed.name, url: link.href },

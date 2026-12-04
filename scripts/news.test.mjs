@@ -72,17 +72,18 @@ test('the AI reads the five accounts and returns one story, one section digest a
     const input = JSON.parse(body.input);
     calls.push(input);
     const result = body.text.format.name === 'category_digest' ? {
-      overview: 'Η προθεσμία για αιτήσεις στη σχετική ηλεκτρονική υπηρεσία λήγει σήμερα.',
+      paragraphs: ['Η προθεσμία για αιτήσεις στη σχετική ηλεκτρονική υπηρεσία λήγει σήμερα.'],
       stories: [{ id: input.stories[0].id, summary: 'Οι δικαιούχοι έχουν έως τις 18:00 για να υποβάλουν την αίτηση για το επίδομα παιδιού.' }],
-    } : { overview: 'Η βασική οικονομική εξέλιξη αφορά τη λήξη της προθεσμίας για το επίδομα παιδιού.' };
+    } : { paragraphs: [{ categoryId: input[0].categoryId, text: 'Στην οικονομία, λήγει η προθεσμία για το επίδομα παιδιού.' }] };
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }] });
   };
 
   await addAiSummaries(edition, evidence, { apiKey: 'fixture', transport });
   const economy = edition.categories.find(category => category.id === 'oikonomia');
   assert.equal(edition.summaryMode, 'ai');
-  assert.match(edition.overview, /βασική οικονομική εξέλιξη/);
-  assert.match(economy.overview, /ηλεκτρονική υπηρεσία/);
+  assert.equal(edition.overviewParagraphs[0].categoryId, 'oikonomia');
+  assert.match(edition.overviewParagraphs[0].text, /Στην οικονομία/);
+  assert.match(economy.overviewParagraphs[0], /ηλεκτρονική υπηρεσία/);
   assert.match(economy.stories[0].snippet, /Οι δικαιούχοι/);
   assert.equal(economy.stories[0].sources.length, 5);
   assert.equal(calls[0].stories[0].coverage.length, 5);
@@ -115,10 +116,10 @@ test('AI detects a differently worded duplicate across sections before summarizi
     } else if (body.text.format.name === 'category_digest') {
       assert.equal(input.stories.length, 1);
       assert.equal(input.stories[0].coverage.length, 2);
-      result = { overview: 'Η παράκαμψη των Χανίων άνοιξε μετά την ανακατασκευή της.', stories: [{ id: input.stories[0].id, summary: 'Ολοκληρώθηκαν οι εργασίες και η παράκαμψη δίνεται ξανά στους οδηγούς.' }] };
+      result = { paragraphs: ['Η παράκαμψη των Χανίων άνοιξε μετά την ανακατασκευή της.'], stories: [{ id: input.stories[0].id, summary: 'Ολοκληρώθηκαν οι εργασίες και η παράκαμψη δίνεται ξανά στους οδηγούς.' }] };
     } else {
       assert.equal(input.length, 1);
-      result = { overview: 'Ανοίγει για τους οδηγούς το ανακατασκευασμένο τμήμα του ΒΟΑΚ στα Χανιά.' };
+      result = { paragraphs: [{ categoryId: input[0].categoryId, text: 'Ανοίγει για τους οδηγούς το ανακατασκευασμένο τμήμα του ΒΟΑΚ στα Χανιά.' }] };
     }
     return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }] });
   };
@@ -134,31 +135,54 @@ const geminiReply = (result, finishReason = 'STOP') => Response.json({
   candidates: [{ finishReason, content: { parts: [{ thought: true, text: 'σκέψη' }, { text: JSON.stringify(result) }] } }],
 });
 
-test('Gemini: sends the key in a header and reads the structured JSON reply', async () => {
-  const { edition, evidence } = makeEdition(deadlineTitles.map((title, index) => article(title, index)), { now });
+test('Gemini: preserves section paragraphs and orders general paragraphs by category', async () => {
+  const items = deadlineTitles.map((title, index) => article(title, index));
+  items.push({ ...article('Ανακοινώθηκε η ημερομηνία πληρωμής συντάξεων', 5), description: 'Οι συντάξεις θα καταβληθούν πριν από τις γιορτές.' });
+  items.push({ ...article('Παρουσιάστηκε νέα έκθεση για την κλιματική αλλαγή', 6, 'tech'), description: 'Η έκθεση συγκεντρώνει νέα στοιχεία για τις κλιματικές επιπτώσεις.' });
+  const { edition, evidence } = makeEdition(items, { now });
   const urls = [];
+  const economyParagraphs = [
+    'Η προθεσμία για αιτήσεις στο επίδομα παιδιού λήγει σήμερα.',
+    'Στο μεταξύ, ανακοινώθηκε η ημερομηνία πληρωμής των συντάξεων.',
+  ];
+  const technologyParagraph = 'Στην επιστήμη, παρουσιάστηκε νέα έκθεση για την κλιματική αλλαγή.';
+  const economyParagraph = 'Στην οικονομία, λήγει η προθεσμία υποβολής αιτήσεων για το επίδομα παιδιού.';
   const transport = async (url, request) => {
     urls.push(url);
     assert.equal(request.headers['x-goog-api-key'], 'free-key');
     assert.ok(!url.includes('free-key'));
     const body = JSON.parse(request.body);
     assert.equal(body.generationConfig.responseMimeType, 'application/json');
-    assert.ok(body.generationConfig.responseJsonSchema);
+    const properties = body.generationConfig.responseJsonSchema.properties;
     assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'low');
     const input = JSON.parse(body.contents[0].parts[0].text);
-    const result = 'stories' in (body.generationConfig.responseJsonSchema.properties ?? {}) ? {
-      overview: 'Η προθεσμία για αιτήσεις στη σχετική ηλεκτρονική υπηρεσία λήγει σήμερα.',
-      stories: [{ id: input.stories[0].id, summary: 'Οι δικαιούχοι έχουν έως τις 18:00 για να υποβάλουν την αίτηση για το επίδομα παιδιού.' }],
-    } : { overview: 'Η βασική οικονομική εξέλιξη αφορά τη λήξη της προθεσμίας για το επίδομα παιδιού.' };
-    return geminiReply(result);
+    if ('groups' in properties) return geminiReply({ groups: [] });
+    assert.equal(properties.paragraphs.type, 'array');
+    assert.match(body.systemInstruction.parts[0].text, /συνδετικές φράσεις/i);
+    if ('stories' in properties) {
+      return geminiReply({
+        paragraphs: input.category === 'Οικονομία' ? economyParagraphs : [technologyParagraph],
+        stories: input.stories.map(({ id, title }) => ({ id, summary: `Η σχετική ενημέρωση καλύπτει το θέμα «${title}».` })),
+      });
+    }
+    assert.deepEqual(input.map(section => section.categoryId), ['oikonomia', 'tech']);
+    return geminiReply({ paragraphs: [
+      { categoryId: 'tech', text: technologyParagraph },
+      { categoryId: 'oikonomia', text: economyParagraph },
+      { categoryId: 'oikonomia', text: 'Δεύτερη παράγραφος για τον ίδιο τομέα.' },
+      { categoryId: 'unknown', text: 'Παράγραφος που δεν ανήκει σε τομέα της έκδοσης.' },
+    ] });
   };
 
   await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport });
   assert.ok(urls.every(url => url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent')));
   assert.equal(edition.summaryMode, 'ai');
-  assert.match(edition.overview, /βασική οικονομική εξέλιξη/);
   const economy = edition.categories.find(category => category.id === 'oikonomia');
-  assert.match(economy.stories[0].snippet, /Οι δικαιούχοι/);
+  assert.deepEqual(economy.overviewParagraphs, economyParagraphs);
+  assert.deepEqual(edition.overviewParagraphs, [
+    { categoryId: 'oikonomia', text: economyParagraph },
+    { categoryId: 'tech', text: technologyParagraph },
+  ]);
 });
 
 test('Gemini: waits and retries after a rate-limit response, then falls back to RSS if it keeps failing', async () => {
@@ -172,8 +196,8 @@ test('Gemini: waits and retries after a rate-limit response, then falls back to 
 
 test('Gemini: a truncated reply is rejected instead of published', async () => {
   const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
-  const transport = async () => geminiReply({ overview: 'Κομμένη απάντηση που δεν πρέπει να δημοσιευτεί.' }, 'MAX_TOKENS');
+  const transport = async () => geminiReply({ paragraphs: ['Κομμένη απάντηση που δεν πρέπει να δημοσιευτεί.'] }, 'MAX_TOKENS');
   await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport });
   assert.equal(edition.summaryMode, 'rss');
-  assert.equal(edition.overview, undefined);
+  assert.deepEqual(edition.overviewParagraphs, []);
 });

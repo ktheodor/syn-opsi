@@ -88,6 +88,7 @@ const athens = {timeZone:"Europe/Athens"};
 const clock = new Intl.DateTimeFormat("el-GR",{...athens,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const calendar = new Intl.DateTimeFormat("el-GR",{...athens,weekday:"long",day:"numeric",month:"long",year:"numeric"});
 const safeUrl = (u) => /^https?:\/\//i.test(u) ? u : "#";
+const publishedEditionUrl = "https://raw.githubusercontent.com/ktheodor/syn-opsi/refs/heads/news-data/news.json";
 
 function sources(st){
   const links = st.sources.map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`).join("");
@@ -165,12 +166,34 @@ function render(data){
   document.getElementById(anchorId())?.scrollIntoView();
 }
 
+async function fetchEdition(url, options = {}){
+  const response = await fetch(url,{...options,signal:AbortSignal.timeout(6000)});
+  if(!response.ok) throw new Error(String(response.status));
+  const edition = await response.json();
+  if (!Number.isFinite(Date.parse(edition?.updated)) || !Array.isArray(edition.categories) || !edition.categories.length) {
+    throw new Error("Άκυρη έκδοση");
+  }
+  return edition;
+}
+
+async function loadEdition(){
+  const embedded = document.getElementById("edition-data");
+  if (embedded) return JSON.parse(embedded.textContent);
+
+  const local = ["localhost","127.0.0.1","[::1]"].includes(location.hostname);
+  if (local) return fetchEdition("news.json",{cache:"no-cache"});
+
+  try {
+    return await fetchEdition(publishedEditionUrl,{credentials:"omit"});
+  } catch {
+    const edition = await fetchEdition("news.json");
+    if (edition.demo) throw new Error("Η έκδοση δεν είναι ακόμη διαθέσιμη");
+    return edition;
+  }
+}
+
 addEventListener("hashchange",markActiveSection);
-const embedded = document.getElementById("edition-data");
-(embedded ? Promise.resolve().then(() => JSON.parse(embedded.textContent)) : fetch("news.json",{cache:"no-cache"}).then(r => {
-  if(!r.ok) throw new Error(String(r.status));
-  return r.json();
-})).then(render)
+loadEdition().then(render)
   .catch(() => { $("#main").innerHTML = '<div class="err">Δεν φορτώθηκαν οι ειδήσεις. Ανανέωσε τη σελίδα.</div>'; $("#dateline").textContent=""; });
 </script>
 </body>

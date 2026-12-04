@@ -381,7 +381,13 @@ test('the homepage shows one article and three headlines per category, with sepa
   const edition = {
     updated: new Date(now).toISOString(),
     categories,
-    overviewParagraphs: [{ categoryId: 'ellada', text: 'Η πρώτη παράγραφος γράφτηκε για την αρχική.' }],
+    overviewParagraphs: [
+      { categoryId: 'ellada', text: 'Η πρώτη παράγραφος γράφτηκε για την αρχική.' },
+      { categoryId: 'politiki', text: 'Παράλληλα, την Παρασκευή συνεδριάζει η επιτροπή.' },
+      { categoryId: 'kosmos', text: 'Πέντε εργαζόμενοι νοσηλεύονται μετά το συμβάν.' },
+      { categoryId: 'oikonomia', text: 'Όσον αφορά την οικονομία, οι πληρωμές ξεκινούν σήμερα.' },
+      { categoryId: 'tech', text: 'Νέα Υόρκη και Βοστώνη φιλοξενούν το συνέδριο τεχνολογίας.' },
+    ],
   };
   const nodes = { '#main': {}, '#nav': {}, '#dateline': {}, '#page-title': { focus() {} } };
   let scrolledStory;
@@ -400,6 +406,11 @@ test('the homepage shows one article and three headlines per category, with sepa
   assert.equal((bulletin.match(/class="overview-text"/g) ?? []).length, 9);
   assert.match(bulletin, /Η πρώτη παράγραφος γράφτηκε για την αρχική/);
   assert.match(bulletin, /Στη Θεσσαλονίκη, οι συντάκτες/);
+  assert.match(bulletin, /Στην πολιτική επικαιρότητα, την Παρασκευή συνεδριάζει η επιτροπή\./);
+  assert.match(bulletin, /Στα διεθνή νέα, πέντε εργαζόμενοι νοσηλεύονται/);
+  assert.match(bulletin, /Όσον αφορά την οικονομία, οι πληρωμές ξεκινούν σήμερα\./);
+  assert.equal((bulletin.match(/Όσον αφορά την οικονομία/g) ?? []).length, 1);
+  assert.match(bulletin, /Στην τεχνολογία και την επιστήμη, Νέα Υόρκη/);
   assert.doesNotMatch(bulletin, /<ul|class="topic-link"/);
   const cards = home.match(/<section class="highlights-card">[\s\S]*?<\/section>/g);
   assert.equal(cards.length, 9);

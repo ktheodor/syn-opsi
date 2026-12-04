@@ -1,0 +1,13 @@
+# Ξαναχτίζει το site στο Netlify κάθε 30 λεπτά (νέα δεδομένα).
+# Ρύθμιση: Netlify → Site configuration → Build & deploy → Build hooks → Add.
+# Μετά: GitHub repo → Settings → Secrets → Actions → NETLIFY_BUILD_HOOK = το URL του hook.
+name: Refresh news
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -s -X POST -d '{}' "${{ secrets.NETLIFY_BUILD_HOOK }}"

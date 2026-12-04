@@ -104,9 +104,10 @@ function digestEntry(st, compact = false){
   return `<a class="topic-link" href="#${esc(st.id)}">${esc(st.title)}</a>${brief ? `<p>${esc(brief)}</p>` : ""}`;
 }
 
-function additionalLinks(items, sectionId){
-  const links = (items ?? []).filter(item => item.section === sectionId);
-  return links.length ? `<p class="more-sources">Επίσης από ${links.map(({name,url}) => `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", ")}</p>` : "";
+function additionalLinks(items, sectionId, practical = false){
+  const links = (items ?? []).filter(item => item.section === sectionId && Boolean(item.practical) === practical);
+  const label = practical ? "Ανακοινώσεις και συγκοινωνίες" : "Επίσης από";
+  return links.length ? `<p class="more-sources">${label} · ${links.map(({name,url}) => `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", ")}</p>` : "";
 }
 
 function overviewText(paragraphs){
@@ -136,7 +137,7 @@ function section(c,links){
   const rows = highlights.map(topic => `<li>${digestEntry(topic, paragraphs.length > 0)}</li>`).join("");
   const overview = overviewText(paragraphs);
   const digest = rows ? `<div class="section-digest"><h3>Σύνοψη ενότητας</h3>${overview}<ul class="digest">${rows}</ul></div>` : '<p class="unavailable">Χωρίς νεότερο θέμα στην έκδοση.</p>';
-  return `<section class="sec" id="${esc(c.id)}"><h2>${esc(c.name)}</h2>${digest}<div class="grid">${c.stories.map(story).join("")}</div>${additionalLinks(links,c.id)}</section>`;
+  return `<section class="sec" id="${esc(c.id)}"><h2>${esc(c.name)}</h2>${digest}${additionalLinks(links,c.id,true)}<div class="grid">${c.stories.map(story).join("")}</div>${additionalLinks(links,c.id)}</section>`;
 }
 
 function anchorId(){

@@ -25,7 +25,7 @@ const editorialRules = `
 Χρησιμοποίησε μόνο όσα τεκμηριώνονται από τα στοιχεία που δίνονται για το συγκεκριμένο θέμα. Γράφε με δικά σου λόγια. Κράτησε ακριβή τα πρόσωπα, τους φορείς, τις ημερομηνίες και τους αριθμούς. Απόδωσε εκτιμήσεις, καταγγελίες και αβεβαιότητα στο μέσο ή στον φορέα που τις διατυπώνει. Όταν πηγές διαφωνούν, απόδωσε τη διαφορά χωρίς να επιλέγεις ποια έχει δίκιο. Απόφυγε δραματοποίηση, γενικόλογες εισαγωγές, προτροπές, τίτλους μέσα στις παραγράφους και συνδέσμους.`;
 
 const bulletinStyle = 'Γράψε σαν γραπτό ειδησεογραφικό δελτίο, με σύντομες προτάσεις και φυσικές μεταβάσεις. Χρησιμοποίησε συνδετικές φράσεις όπως «Παράλληλα», «Στο μεταξύ» ή «Σε άλλη εξέλιξη» όπου ταιριάζουν, χωρίς να επαναλαμβάνεις την ίδια φράση. Χρησιμοποίησε «Ωστόσο» μόνο όταν υπάρχει πραγματική αντίθεση και μην υπονοείς σχέση ή αιτιότητα που δεν τεκμηριώνεται.';
-const sectionInstructions = `Δώσε 1–2 προτάσεις για κάθε id. Σύνθεσε τα κοινά και συμπληρωματικά στοιχεία των πηγών του ίδιου θέματος σε περίπου 30–55 λέξεις. Για κάθε θέμα με needsHeadline, γράψε και σύντομο τίτλο στο headline με δικά σου λόγια. Στα υπόλοιπα θέματα το headline είναι κενό. Επίστρεψε κάθε id ακριβώς μία φορά. Για τη σύνοψη ενότητας, δώσε στο paragraphs μία παράγραφο ανά σημαντική εξέλιξη, έως τρεις, με 1–2 προτάσεις σε καθεμία. Αν υπάρχει μόνο μία εξέλιξη, αρκεί μία παράγραφος. Δώσε βάρος στα βασικά id. ${bulletinStyle}`;
+const sectionInstructions = `Δώσε 1–2 προτάσεις για κάθε id. Σύνθεσε τα κοινά και συμπληρωματικά στοιχεία των πηγών του ίδιου θέματος σε περίπου 30–55 λέξεις. Για κάθε θέμα με needsHeadline, γράψε και σύντομο τίτλο στο headline με δικά σου λόγια. Στα υπόλοιπα θέματα το headline είναι κενό. Επίστρεψε κάθε id ακριβώς μία φορά. Γράψε τη σύνοψη της ενότητας ως ένα σύντομο ειδησεογραφικό άρθρο που ξεκινά από τη σημαντικότερη είδηση. Χώρισέ το στο paragraphs σε έως τρεις διαδοχικές παραγράφους, με 1–2 προτάσεις σε καθεμία και φυσική ροή από τη μία στην άλλη. Δώσε βάρος στα θέματα του highlights. ${bulletinStyle}`;
 
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -248,6 +248,41 @@ async function summarizeSections(categories, evidence, options) {
   return categories.map(category => applySectionSummary(category, evidence, sections.find(section => section.categoryId === category.id)));
 }
 
+async function summarizeEdition(categories, evidence, options) {
+  const result = await requestJson({
+    ...options,
+    name: 'general_digest',
+    schema: generalSchema,
+    instructions: `Γράψε ένα ενιαίο ειδησεογραφικό άρθρο για την αρχική σελίδα. Ξεκίνα αμέσως με την πρώτη σημαντική είδηση και κράτησε μόνο τις σημαντικότερες εξελίξεις από κάθε ενότητα. Επίστρεψε το άρθρο στο paragraphs, με μία παράγραφο 1–2 προτάσεων για κάθε ενότητα της εισόδου, στην ίδια σειρά. Κάθε παράγραφος περιέχει το categoryId της ενότητας και το text. Οι παράγραφοι θα διαβαστούν διαδοχικά ως ένα κοινό κείμενο, χωρίς ενδιάμεσους τίτλους ή λίστες. Χρησιμοποίησε φυσικές μεταβάσεις μεταξύ θεμάτων. ${bulletinStyle}`,
+    input: categories.map(category => ({
+      categoryId: category.id,
+      category: category.name,
+      topics: category.stories.slice(0, 3).map(({ id, title, snippet, needsHeadline }) => {
+        const coverage = evidence.get(id) ?? [];
+        return {
+          title: needsHeadline ? coverage[0]?.title ?? title : title,
+          summary: snippet || coverage[0]?.text || '',
+          coverage: coverage.slice(0, 2).map(source => ({
+            publisher: source.publisher,
+            text: source.text.slice(0, 300),
+          })),
+        };
+      }),
+    })),
+    maxTokens: 2200,
+  });
+  const paragraphs = Array.isArray(result.paragraphs) ? result.paragraphs : [];
+  const byCategory = new Map();
+  for (const paragraph of paragraphs) {
+    const text = verifiedText(paragraph?.text, 560);
+    if (text && !byCategory.has(paragraph.categoryId)) byCategory.set(paragraph.categoryId, text);
+  }
+  return categories.flatMap(({ id }) => {
+    const text = byCategory.get(id);
+    return text ? [{ categoryId: id, text }] : [];
+  });
+}
+
 export async function addAiSummaries(edition, evidence, {
   apiKey, provider = 'openai', model, transport = fetch, retryDelay, thinkingLevel, clock = () => performance.now(), sleep = pause,
 } = {}) {
@@ -269,6 +304,15 @@ export async function addAiSummaries(edition, evidence, {
     if (error.status === 429) return;
   }
   const available = edition.categories.filter(category => category.stories.length);
+  if (!available.length) return;
+
+  try {
+    edition.overviewParagraphs = await summarizeEdition(available, evidence, options);
+  } catch (error) {
+    console.warn(`AI · γενική σύνοψη: ${error.message}`);
+    if (error.status === 429) return;
+  }
+
   const results = [];
 
   const batchSize = gemini ? 2 : 3;
@@ -284,41 +328,7 @@ export async function addAiSummaries(edition, evidence, {
         console.warn(`AI · ${groups[position].map(category => category.name).join(' / ')}: ${task.reason.message}`);
       }
     }
-    if (quotaExhausted) {
-      if (results.some(result => result.used)) edition.summaryMode = 'mixed';
-      return;
-    }
-  }
-
-  try {
-    const result = await requestJson({
-      ...options,
-      name: 'general_digest',
-      schema: generalSchema,
-      instructions: `Γράψε τη γενική σύνοψη ως γραπτό δελτίο, με μία ξεχωριστή παράγραφο για κάθε ενότητα της εισόδου, στην ίδια σειρά. Κάθε στοιχείο του paragraphs περιέχει το categoryId της ενότητας και το text της παραγράφου. Γράψε 1–2 σύντομες προτάσεις ανά ενότητα. Όταν αλλάζει ενότητα, χρησιμοποίησε φυσική μετάβαση, όπως «Στα διεθνή», «Περνώντας στην οικονομία» ή «Στην παιδεία». ${bulletinStyle}`,
-      input: available.map(category => ({
-        categoryId: category.id,
-        category: category.name,
-        paragraphs: category.overviewParagraphs ?? [],
-        topics: category.stories.slice(0, 3).map(({ id, title, snippet, needsHeadline }) => ({
-          title: needsHeadline ? evidence.get(id)?.[0]?.title ?? title : title,
-          summary: snippet || evidence.get(id)?.[0]?.text || '',
-        })),
-      })),
-      maxTokens: 1600,
-    });
-    const paragraphs = Array.isArray(result.paragraphs) ? result.paragraphs : [];
-    const byCategory = new Map();
-    for (const paragraph of paragraphs) {
-      const text = verifiedText(paragraph?.text, 560);
-      if (text && !byCategory.has(paragraph.categoryId)) byCategory.set(paragraph.categoryId, text);
-    }
-    edition.overviewParagraphs = available.flatMap(({ id }) => {
-      const text = byCategory.get(id);
-      return text ? [{ categoryId: id, text }] : [];
-    });
-  } catch (error) {
-    console.warn(`AI · γενική σύνοψη: ${error.message}`);
+    if (quotaExhausted) break;
   }
 
   const used = edition.overviewParagraphs.length > 0 || results.some(result => result.used);

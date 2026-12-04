@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { addAiSummaries } from './ai.mjs';
 import { CATEGORIES, FEEDS, sourceConfig } from './feeds.mjs';
 import { parseFeed } from './rss.mjs';
@@ -86,9 +88,9 @@ test('the AI reads the five accounts and returns one story, one section digest a
   assert.match(economy.overviewParagraphs[0], /ηλεκτρονική υπηρεσία/);
   assert.match(economy.stories[0].snippet, /Οι δικαιούχοι/);
   assert.equal(economy.stories[0].sources.length, 5);
-  assert.equal(calls[0].stories[0].coverage.length, 5);
-  assert.deepEqual(calls[0].stories[0].coverage.map(source => source.publisher), economy.stories[0].sources.map(source => source.name));
-  assert.match(calls[1][0].topics[0].summary, /Οι δικαιούχοι/);
+  assert.match(calls[0][0].topics[0].summary, /πλατφόρμα Α21/);
+  assert.equal(calls[0][0].topics[0].coverage.length, 2);
+  assert.deepEqual(calls[1].stories[0].coverage.map(source => source.publisher), economy.stories[0].sources.map(source => source.name));
 });
 
 test('without an API key the RSS edition works without contacting a model', async () => {
@@ -206,7 +208,7 @@ test('Gemini: after repeat quota failures it publishes the RSS edition and skips
   assert.equal(story.sources.length, 1);
 });
 
-test('Gemini: keeps completed sections and RSS for the rest when it runs out of quota mid-build', async () => {
+test('Gemini: keeps the general article and completed sections when later sections exhaust the quota', async () => {
   const { edition, evidence } = makeEdition([
     article(deadlineTitles[0], 0),
     { ...article('Παρουσιάστηκε νέα έκθεση για την κλιματική αλλαγή', 1, 'tech'), description: 'Η έκθεση συγκεντρώνει νέα στοιχεία για τις κλιματικές επιπτώσεις.' },
@@ -224,13 +226,17 @@ test('Gemini: keeps completed sections and RSS for the rest when it runs out of 
         stories: [{ id: economy.stories[0].id, headline: '', summary: 'Οι αιτήσεις για το επίδομα παιδιού ολοκληρώνονται σήμερα.' }],
       }] });
     }
-    assert.equal(input.categoryId, 'tech', 'The general AI request should be skipped after quota exhaustion');
+    if (Array.isArray(input)) return geminiReply({ paragraphs: input.map(({ categoryId }) => ({
+      categoryId, text: `Η γενική σύνοψη περιλαμβάνει τις εξελίξεις της ενότητας ${categoryId}.`,
+    })) });
+    assert.equal(input.categoryId, 'tech');
     return new Response('quota', { status: 429 });
   };
   await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'fixture', transport, retryDelay: 1, ...geminiClock() });
   assert.equal(edition.summaryMode, 'mixed');
   const economy = edition.categories.find(category => category.id === 'oikonomia');
   const science = edition.categories.find(category => category.id === 'tech');
+  assert.deepEqual(edition.overviewParagraphs.map(({ categoryId }) => categoryId), ['ellada', 'oikonomia', 'tech']);
   assert.match(economy.stories[0].snippet, /ολοκληρώνονται σήμερα/);
   assert.match(science.stories[0].snippet, /συγκεντρώνει νέα στοιχεία/);
 });
@@ -325,7 +331,8 @@ function geminiEditionFixture(failedAttempts) {
     const body = JSON.parse(request.body);
     const input = JSON.parse(body.contents[0].parts[0].text);
     const schema = body.generationConfig.responseJsonSchema.properties;
-    calls.push({ time: time.clock(), type: Object.keys(schema)[0], size: input.sections?.length ?? 0 });
+    const type = Array.isArray(input) && 'paragraphs' in schema ? 'general' : Object.keys(schema)[0];
+    calls.push({ time: time.clock(), type, size: input.sections?.length ?? 0 });
     if (failedAttempts.includes(calls.length)) return new Response(null, { status: 503 });
     const summarize = (section) => ({
       categoryId: section.categoryId,
@@ -345,7 +352,7 @@ test('Gemini: a nine-section edition needs seven requests at no more than three 
   await run();
   assert.equal(edition.summaryMode, 'ai');
   assert.equal(edition.overviewParagraphs.length, CATEGORIES.length);
-  assert.deepEqual(calls.map(call => call.type), ['groups', 'sections', 'sections', 'sections', 'sections', 'paragraphs', 'paragraphs']);
+  assert.deepEqual(calls.map(call => call.type), ['groups', 'general', 'sections', 'sections', 'sections', 'sections', 'paragraphs']);
   assert.deepEqual(calls.filter(call => call.size).map(call => call.size), [2, 2, 2, 2]);
   assert.deepEqual(calls.map(call => call.time), [0, 21_000, 42_000, 63_000, 84_000, 105_000, 126_000]);
 });
@@ -355,7 +362,64 @@ test('Gemini: retries share the request pace and never exceed nine attempts per 
   await run();
   assert.equal(calls.length, 9);
   assert.ok(calls.every((call, index) => index === 0 || call.time - calls[index - 1].time >= 21_000));
-  assert.deepEqual(edition.overviewParagraphs, []);
+  assert.equal(edition.overviewParagraphs.length, CATEGORIES.length);
   assert.equal(edition.summaryMode, 'mixed');
-  assert.ok(edition.categories.every(category => category.overviewParagraphs?.length === 1));
+  assert.equal(edition.categories.filter(category => category.overviewParagraphs?.length === 1).length, 8);
+});
+
+test('the homepage shows one article and three headlines per category, with separate section and story routes', async () => {
+  const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const categories = CATEGORIES.map(({ id, name }) => {
+    const stories = Array.from({ length: 4 }, (_, index) => ({
+      id: `thema-${id}-${index}`, title: `Είδηση ${index + 1} για ${name}`,
+      snippet: `Οι συντάκτες παρουσιάζουν την εξέλιξη ${index + 1} για ${name}.`,
+      sources: [{ name: 'Πηγή', url: 'https://news.example/article' }],
+    }));
+    return { id, name, stories, digest: stories.slice(0, 3).map(story => story.id) };
+  });
+  const edition = {
+    updated: new Date(now).toISOString(),
+    categories,
+    overviewParagraphs: [{ categoryId: 'ellada', text: 'Η πρώτη παράγραφος γράφτηκε για την αρχική.' }],
+  };
+  const nodes = { '#main': {}, '#nav': {}, '#dateline': {}, '#page-title': { focus() {} } };
+  let scrolledStory;
+  const story = { scrollIntoView: () => { scrolledStory = true; }, focus() {} };
+  const document = {
+    title: 'Η Σύνοψη', querySelector: key => nodes[key], querySelectorAll: () => [],
+    getElementById: id => id === 'edition-data' ? { textContent: JSON.stringify(edition) } : story,
+  };
+  const location = { hash: '' };
+  const listeners = {};
+  await runInNewContext(script, {
+    document, location, window: { scrollTo() {} }, addEventListener: (event, fn) => { listeners[event] = fn; },
+  });
+  const home = nodes['#main'].innerHTML;
+  const bulletin = home.match(/<article class="overview"[\s\S]*?<\/article>/)[0];
+  assert.equal((bulletin.match(/class="overview-text"/g) ?? []).length, 9);
+  assert.match(bulletin, /Η πρώτη παράγραφος γράφτηκε για την αρχική/);
+  assert.match(bulletin, /Στη Θεσσαλονίκη, οι συντάκτες/);
+  assert.doesNotMatch(bulletin, /<ul|class="topic-link"/);
+  const cards = home.match(/<section class="highlights-card">[\s\S]*?<\/section>/g);
+  assert.equal(cards.length, 9);
+  assert.ok(cards.every(card => (card.match(/class="topic-link"/g) ?? []).length === 3));
+  assert.doesNotMatch(nodes['#nav'].innerHTML, /#geniki/);
+
+  location.hash = '#thessaloniki';
+  listeners.hashchange();
+  const section = nodes['#main'].innerHTML;
+  assert.equal(document.title, 'Θεσσαλονίκη — Η Σύνοψη');
+  assert.equal((section.match(/class="overview-text"/g) ?? []).length, 3);
+  assert.equal((section.match(/class="s"/g) ?? []).length, 4);
+  assert.match(section, /https:\/\/news.example\/article/);
+  assert.doesNotMatch(section, /class="highlights-card"/);
+
+  location.hash = '#thema-oikonomia-0';
+  listeners.hashchange();
+  assert.equal(document.title, 'Οικονομία — Η Σύνοψη');
+  assert.equal(scrolledStory, true);
+  location.hash = '#geniki';
+  listeners.hashchange();
+  assert.equal(nodes['#main'].innerHTML, home);
 });

@@ -2,5 +2,8 @@
   "name": "greek-brief",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node scripts/fetch-news.mjs" }
+  "scripts": {
+    "build": "node scripts/fetch-news.mjs",
+    "test": "node --test scripts/news.test.mjs"
+  }
 }

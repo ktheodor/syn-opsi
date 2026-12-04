@@ -1,13 +1,29 @@
-# Η Σύνοψη — ειδησεογραφικό digest (χωρίς AI)
+# Η Σύνοψη
 
-## Τοπικά
-    node scripts/fetch-news.mjs      # φτιάχνει public/news.json
-    npx serve public                 # δες το στο browser
+Δύο εκδόσεις την ημέρα με γενική σύνοψη, σύνοψη ανά τομέα και μία καταχώριση ανά θέμα. Κάθε θέμα εμφανίζει χωριστό σύνδεσμο προς κάθε μέσο που το κάλυψε. Η ομαδοποίηση συγκρίνει τίτλους, περιγραφές, χρόνο και ενότητα. Οι ενεργές ροές και οι αντιστοιχίσεις κατηγοριών βρίσκονται στο `scripts/feeds.mjs`.
 
-## Netlify
-1. Ανέβασε τον φάκελο σε GitHub repo.
-2. Netlify → Add new site → Import from Git. Οι ρυθμίσεις διαβάζονται από το netlify.toml.
-3. Για αυτόματη ανανέωση: φτιάξε Build hook στο Netlify και βάλ' το ως secret NETLIFY_BUILD_HOOK στο GitHub (βλ. .github/workflows/refresh.yml).
+## Τοπική χρήση
 
-## Προσαρμογή
-Feeds και κατηγορίες: scripts/feeds.mjs
+Με Node.js 22 ή νεότερο εκτέλεσε `npm test` για τις δοκιμές και `npm run build` για να δημιουργήσεις μια έκδοση από τις ροές. Άνοιξε τον φάκελο `public` με έναν τοπικό HTTP server, για παράδειγμα `npx serve public`.
+
+## Σύνδεση του AI στο Netlify
+
+Στο Netlify σύνδεσε το αποθετήριο και διάλεξε το `main` ως κλάδο παραγωγής. Το `netlify.toml` δηλώνει ήδη την εντολή build και τον φάκελο `public`.
+
+Πρόσθεσε το `OPENAI_API_KEY` στις μεταβλητές περιβάλλοντος του έργου στο Netlify, με πρόσβαση στα builds παραγωγής. Το κλειδί χρησιμοποιείται στην εκτέλεση του build. Χρησιμοποίησε το `SYNOPSI_OPENAI_MODEL` μόνο αν θέλεις να αντικαταστήσεις το προεπιλεγμένο `gpt-5.4-mini` με μοντέλο που υποστηρίζει Structured Outputs και χαμηλό reasoning effort.
+
+Το AI παίρνει τους τίτλους και περιορισμένα αποσπάσματα από τα κείμενα που διαθέτουν τα RSS. Ελέγχει για διπλές καταχωρίσεις με διαφορετική διατύπωση, βλέπει μαζί την κάλυψη από έως οκτώ μέσα ανά θέμα και συνθέτει τις επιμέρους συνόψεις, τη σύνοψη ενότητας και τη γενική σύνοψη. Οι σύνδεσμοι προκύπτουν από τις ροές, ανεξάρτητα από το AI. Η έκδοση εμφανίζει συνδυασμό αποσπασμάτων και ενημερώνει τον αναγνώστη όταν δεν υπάρχει κλειδί ή όταν μέρος της σύνθεσης αποτύχει. Η χρήση του OpenAI API χρεώνεται από τον λογαριασμό στον οποίο ανήκει το κλειδί.
+
+[Οδηγός OpenAI API](https://developers.openai.com/api/docs/quickstart) · [Μεταβλητές περιβάλλοντος Netlify](https://docs.netlify.com/build/environment-variables/overview/)
+
+## Αυτόματες εκδόσεις
+
+Το [GitHub Actions workflow](.github/workflows/refresh.yml) ζητά από το Netlify νέα έκδοση στις **08:00 και στις 18:00 ώρα Ελλάδας**, με ζώνη `Europe/Athens` για αυτόματη προσαρμογή στη θερινή ώρα. Για να ενεργοποιηθεί, πρόσθεσε στο Netlify ένα Build hook για τον κλάδο `main`. Στο GitHub αποθήκευσε μόνο το URL του hook ως secret του αποθετηρίου με όνομα `NETLIFY_BUILD_HOOK`. Η καρτέλα **Actions → Refresh news → Run workflow** επιτρέπει έκτακτη έκδοση. Σε καθολική αστοχία των ροών, το build αποτυγχάνει ώστε να μένει διαθέσιμη η τελευταία επιτυχημένη έκδοση.
+
+[Netlify Build hooks](https://docs.netlify.com/build/configure-builds/build-hooks/) · [Προγραμματισμός GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule)
+
+## Alfavita, Gazzetta και News.gr
+
+Στη δημόσια έκδοση εμφανίζονται ως απευθείας σύνδεσμοι με βάση τους όρους διάθεσης των RSS τους. Με τη σχετική άδεια χρήσης από το αντίστοιχο μέσο, δήλωσε στη μεταβλητή του build `SYNOPSI_RSS_PERMISSIONS` μόνο τους κωδικούς των ροών που μπορείς να ενσωματώσεις, χωρισμένους με κόμμα. Οι κωδικοί είναι `alfavita`, `gazzetta` και `newsgr`.
+
+[Όροι Alfavita](https://www.alfavita.gr/ekpaideysi/141048_oroi-hrisis) · [Όροι Gazzetta](https://www.gazzetta.gr/oroi-xrisis) · [Όροι News.gr](https://www.news.gr/rss-feed)

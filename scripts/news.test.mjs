@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { addAiSummaries } from './ai.mjs';
+import { sourceConfig } from './feeds.mjs';
+import { parseFeed } from './rss.mjs';
+import { makeEdition } from './stories.mjs';
+
+const now = Date.parse('2026-12-04T08:00:00Z');
+const deadlineTitles = [
+  'Επίδομα παιδιού Α21: Κλείνει η πλατφόρμα αιτήσεων στις 18:00',
+  'Α21: Τελευταία ημέρα για τις αιτήσεις του επιδόματος παιδιού',
+  'Επίδομα παιδιού A21: Έως τις 18:00 η προθεσμία για αιτήσεις',
+  'Επίδομα παιδιού Α21: Λήγει η προθεσμία υποβολής αιτήσεων',
+  'Α21 επίδομα παιδιού: Κλείνει στις έξι η πλατφόρμα',
+];
+
+function article(title, index, category = 'oikonomia') {
+  return {
+    title, category, time: now - 60_000 * (index + 1),
+    description: 'Η πλατφόρμα Α21 θα δέχεται αιτήσεις για το επίδομα παιδιού έως τις 18:00 της Παρασκευής.',
+    source: { name: `Μέσο ${index + 1}`, url: `https://source-${index + 1}.example/article` },
+  };
+}
+
+test('one story keeps five distinct publishers and separates another event about the same allowance', () => {
+  const items = deadlineTitles.map((title, index) => article(title, index));
+  items.push({ ...items[0], source: { ...items[0].source, url: `${items[0].source.url}/` } });
+  items.push({ ...article('Επίδομα παιδιού Α21: Η επόμενη πληρωμή στους δικαιούχους', 6), description: 'Τα χρήματα θα καταβληθούν στους τραπεζικούς λογαριασμούς την επόμενη εβδομάδα.' });
+  items.push(article('Παρουσιάστηκε νέα έκθεση για την κλιματική αλλαγή', 7, 'tech'));
+
+  const { edition, evidence } = makeEdition(items, { now });
+  const economy = edition.categories.find(category => category.id === 'oikonomia');
+  assert.equal(economy.stories.length, 2);
+  assert.equal(economy.stories[0].sources.length, 5);
+  assert.equal(evidence.get(economy.stories[0].id).length, 5);
+  assert.equal(economy.digest.length, 2);
+  assert.deepEqual(edition.digest.map(item => item.categoryId), ['oikonomia', 'tech']);
+});
+
+test('the RSS parser keeps body evidence internally and accepts the publisher of a verified syndication feed', () => {
+  const feed = { name: 'Η Καθημερινή', url: 'https://feeds.feedburner.com/kathimerini/DJpy', articleHost: 'kathimerini.gr' };
+  const xml = `<rss version="2.0"><channel><item>
+    <title><![CDATA[Εκδόθηκε η ανακοίνωση &amp; η προθεσμία]]></title>
+    <link>https://www.kathimerini.gr/greece/news-example/?utm_source=rss&amp;ref=first</link>
+    <pubDate>Fri, 04 Dec 2026 07:30:00 GMT</pubDate>
+    <description><![CDATA[<p>Ενημερώθηκαν οι κάτοικοι για την απόφαση.</p><p>The post footer</p>]]></description>
+    <content:encoded><![CDATA[<p>Η περιφέρεια ανακοίνωσε απόφαση που περιλαμβάνει περισσότερες πληροφορίες για το χρονοδιάγραμμα και τις περιοχές.</p>]]></content:encoded>
+    <category>Ελλάδα</category></item></channel></rss>`;
+  const [story] = parseFeed(xml, feed, now);
+  assert.equal(story.category, 'ellada');
+  assert.equal(story.source.url, 'https://www.kathimerini.gr/greece/news-example/?ref=first');
+  assert.equal(story.description, 'Ενημερώθηκαν οι κάτοικοι για την απόφαση.');
+  assert.match(story.evidence, /χρονοδιάγραμμα/);
+  assert.deepEqual(parseFeed(xml.replace('www.kathimerini.gr', 'example.com'), feed, now), []);
+});
+
+test('the three permission-limited feeds are shown as links by default', () => {
+  const normal = sourceConfig();
+  assert.deepEqual(normal.links.map(link => link.name), ['Alfavita', 'Gazzetta', 'News.gr']);
+  const permitted = sourceConfig(' alfavita, gazzetta ');
+  assert.equal(permitted.feeds.length, normal.feeds.length + 2);
+  assert.deepEqual(permitted.links.map(link => link.name), ['News.gr']);
+});
+
+test('the AI reads the five accounts and returns one story, one section digest and a general overview', async () => {
+  const { edition, evidence } = makeEdition(deadlineTitles.map((title, index) => article(title, index)), { now });
+  const calls = [];
+  const transport = async (url, request) => {
+    assert.equal(url, 'https://api.openai.com/v1/responses');
+    const body = JSON.parse(request.body);
+    assert.equal(body.store, false);
+    const input = JSON.parse(body.input);
+    calls.push(input);
+    const result = body.text.format.name === 'category_digest' ? {
+      overview: 'Η προθεσμία για αιτήσεις στη σχετική ηλεκτρονική υπηρεσία λήγει σήμερα.',
+      stories: [{ id: input.stories[0].id, summary: 'Οι δικαιούχοι έχουν έως τις 18:00 για να υποβάλουν την αίτηση για το επίδομα παιδιού.' }],
+    } : { overview: 'Η βασική οικονομική εξέλιξη αφορά τη λήξη της προθεσμίας για το επίδομα παιδιού.' };
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }] });
+  };
+
+  await addAiSummaries(edition, evidence, { apiKey: 'fixture', transport });
+  const economy = edition.categories.find(category => category.id === 'oikonomia');
+  assert.equal(edition.summaryMode, 'ai');
+  assert.match(edition.overview, /βασική οικονομική εξέλιξη/);
+  assert.match(economy.overview, /ηλεκτρονική υπηρεσία/);
+  assert.match(economy.stories[0].snippet, /Οι δικαιούχοι/);
+  assert.equal(economy.stories[0].sources.length, 5);
+  assert.equal(calls[0].stories[0].coverage.length, 5);
+  assert.deepEqual(calls[0].stories[0].coverage.map(source => source.publisher), economy.stories[0].sources.map(source => source.name));
+  assert.match(calls[1][0].topics[0].summary, /Οι δικαιούχοι/);
+});
+
+test('without an API key the RSS edition works without contacting a model', async () => {
+  const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  await addAiSummaries(edition, evidence, { transport: () => assert.fail('Unexpected OpenAI request') });
+  assert.equal(edition.summaryMode, 'rss');
+  assert.equal(edition.digest.length, 1);
+});
+
+test('AI detects a differently worded duplicate across sections before summarizing', async () => {
+  const first = article('Παράδοση της παράκαμψης Χανίων στην κυκλοφορία', 0, 'ellada');
+  const second = article('Ανοίγει το αναβαθμισμένο τμήμα του ΒΟΑΚ', 1, 'politiki');
+  first.description = 'Στην κυκλοφορία παραδίδεται η παράκαμψη Χανίων, μετά την ολοκλήρωση της ανακατασκευής της.';
+  second.description = 'Σήμερα ανοίγει για τους οδηγούς το αναβαθμισμένο τμήμα στην Κρήτη.';
+  const { edition, evidence } = makeEdition([first, second], { now });
+  assert.equal(edition.digest.length, 2);
+
+  const transport = async (_url, request) => {
+    const body = JSON.parse(request.body);
+    const input = JSON.parse(body.input);
+    let result;
+    if (body.text.format.name === 'duplicate_topics') {
+      assert.equal(input.length, 2);
+      result = { groups: [[...input.map(story => story.id)]] };
+    } else if (body.text.format.name === 'category_digest') {
+      assert.equal(input.stories.length, 1);
+      assert.equal(input.stories[0].coverage.length, 2);
+      result = { overview: 'Η παράκαμψη των Χανίων άνοιξε μετά την ανακατασκευή της.', stories: [{ id: input.stories[0].id, summary: 'Ολοκληρώθηκαν οι εργασίες και η παράκαμψη δίνεται ξανά στους οδηγούς.' }] };
+    } else {
+      assert.equal(input.length, 1);
+      result = { overview: 'Ανοίγει για τους οδηγούς το ανακατασκευασμένο τμήμα του ΒΟΑΚ στα Χανιά.' };
+    }
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(result) }] }] });
+  };
+
+  await addAiSummaries(edition, evidence, { apiKey: 'fixture', transport });
+  const stories = edition.categories.flatMap(category => category.stories);
+  assert.equal(stories.length, 1);
+  assert.equal(stories[0].sources.length, 2);
+  assert.equal(edition.digest.length, 1);
+});

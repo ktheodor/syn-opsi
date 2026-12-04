@@ -1,0 +1,117 @@
+import { CATEGORIES, FEEDS, MAX_AGE_HOURS } from './feeds.mjs';
+import { fold } from './stories.mjs';
+
+const hour = 3_600_000;
+const categoryByLabel = new Map(CATEGORIES.flatMap(category => category.labels.map(label => [label, category.id])));
+const htmlEntities = {
+  amp: '&', apos: "'", quot: '"', lt: '<', gt: '>', nbsp: ' ', ndash: '–', mdash: '—',
+  hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', laquo: '«', raquo: '»', euro: '€',
+};
+
+function decode(text) {
+  return text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (original, entity) => {
+    if (!entity.startsWith('#')) return htmlEntities[entity.toLowerCase()] ?? original;
+    const hex = entity[1].toLowerCase() === 'x';
+    const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return code >= 1 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : ' ';
+  });
+}
+
+function plainText(text) {
+  return decode(decode(text))
+    .replace(/<!--[^]*?-->/g, ' ')
+    .replace(/<(?:script|style|iframe)\b[^>]*>[^]*?<\/(?:script|style|iframe)\s*>/gi, ' ')
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/\s+(?:The post\b|Το άρθρο .*?εμφανίστηκε πρώτα|Διαβάστε (?:επίσης|περισσότερα)|www\.ertnews\.gr)[\s\S]*$/i, '')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\s+/gu, ' ').trim();
+}
+
+function fields(item, name) {
+  const tags = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, 'gi');
+  return Array.from(item.matchAll(tags), ([, value]) => value);
+}
+
+function getLink(item, feed) {
+  const raw = fields(item, 'link')[0] || item.match(/<link\b(?![^>]*\brel\s*=\s*["'](?:self|enclosure)["'])[^>]*\bhref\s*=\s*["']([^"']+)["']/i)?.[1];
+  if (!raw) return null;
+  try {
+    const url = new URL(decode(raw.trim()), feed.url);
+    const publisher = feed.articleHost ?? new URL(feed.url).hostname.replace(/^www\./, '');
+    if (url.protocol !== 'https:' || url.hostname.replace(/^www\./, '') !== publisher || url.username || url.password) return null;
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()]) {
+      if (/^(utm_.+|fbclid|gclid)$/i.test(key)) url.searchParams.delete(key);
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function categoryOf(item, url, assigned) {
+  const path = url.pathname.split('/').filter(Boolean).slice(0, -1);
+  const labels = fields(item, 'category').map(plainText);
+  if (path.some(value => /^(?:advertorial|sponsored|opinion|apopseis|stiles|blogs|english|gift-guide|podcasts?|videos)$/i.test(value))) return null;
+  return assigned ?? [...path.reverse(), ...labels].map(value => categoryByLabel.get(fold(value))).find(Boolean);
+}
+
+export function parseFeed(xml, feed, now = Date.now()) {
+  if (!/<(?:rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new Error('Η πηγή δεν επέστρεψε XML RSS ή Atom');
+  const safeXml = xml.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, content) => content.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+  const items = [];
+
+  for (const [, item] of safeXml.matchAll(/<(?:item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/(?:item|entry)>/gi)) {
+    const title = plainText(fields(item, 'title')[0] ?? '');
+    const link = getLink(item, feed);
+    const date = fields(item, 'pubDate')[0] ?? fields(item, 'published')[0] ?? fields(item, 'updated')[0] ?? fields(item, 'dc:date')[0];
+    const time = Date.parse(date);
+    if (!link || title.length < 8 || !Number.isFinite(time) || time < now - MAX_AGE_HOURS * hour || time > now + .25 * hour) continue;
+    const category = categoryOf(item, link, feed.category);
+    if (!category) continue;
+
+    const body = plainText(fields(item, 'content:encoded')[0] ?? fields(item, 'content')[0] ?? '');
+    let description = plainText(fields(item, 'description')[0] ?? fields(item, 'summary')[0] ?? '') || body;
+    if (fold(description).startsWith(fold(title))) description = description.slice(title.length).replace(/^[\s:;.,–—-]+/u, '');
+    const material = body.length > description.length ? body : description;
+    items.push({
+      title, category, time,
+      description: description.split(' ').slice(0, 60).join(' '),
+      evidence: material.split(' ').slice(0, 88).join(' '),
+      source: { name: feed.name, url: link.href },
+    });
+  }
+  return items;
+}
+
+async function fetchFeed(feed, now, fetcher) {
+  const result = await fetcher(feed.url, {
+    signal: AbortSignal.timeout(10_000),
+    headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9', 'User-Agent': 'Synopsi/2.0 (RSS reader; links to original coverage)' },
+  });
+  if (!result.ok || !result.body) throw new Error(`HTTP ${result.status}`);
+
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let xml = '';
+  for await (const chunk of result.body) {
+    bytes += chunk.byteLength;
+    if (bytes > 5_000_000) throw new Error('Η ροή ξεπερνά τα 5 MB');
+    xml += decoder.decode(chunk, { stream: true });
+  }
+  return parseFeed(xml + decoder.decode(), feed, now);
+}
+
+export async function collectArticles({ now = Date.now(), fetcher = fetch, feeds = FEEDS } = {}) {
+  const results = await Promise.allSettled(feeds.map(feed => fetchFeed(feed, now, fetcher)));
+  const articles = [];
+  let failed = 0;
+  for (const [index, result] of results.entries()) {
+    if (result.status === 'fulfilled') articles.push(...result.value);
+    else {
+      failed++;
+      console.warn(`${feeds[index].name} (${feeds[index].url}): ${result.reason.message}`);
+    }
+  }
+  return { articles, failed, feedCount: feeds.length };
+}

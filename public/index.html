@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Η Σύνοψη — τα νέα της ημέρας σε λίγες γραμμές</title>
-<meta name="description" content="Οι ειδήσεις από τα μεγάλα ειδησεογραφικά site, σε σύντομη μορφή ανά τομέα.">
+<meta name="description" content="Η γενική σύνοψη της επικαιρότητας, σύνοψη ανά τομέα και όλα τα μέσα που κάλυψαν κάθε θέμα.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600;700&family=Noto+Sans:wght@400;500;600&display=swap&subset=greek" rel="stylesheet">
@@ -32,79 +32,133 @@ nav.sections .wrap{display:flex;gap:6px;overflow-x:auto;padding-top:8px;padding-
 nav.sections a{white-space:nowrap;text-decoration:none;padding:6px 14px;border-radius:999px;font-weight:500;font-size:.95rem}
 nav.sections a:hover{background:var(--rule)}
 nav.sections a.on{background:var(--accent);color:var(--accent-ink)}
-main{padding:28px 0 60px}
-.lead{background:var(--card);border:1px solid var(--rule);border-left:6px solid var(--accent);padding:24px 28px;margin-bottom:36px}
-.lead .cat{color:var(--accent);font-weight:600;font-size:.9rem}
-.lead h2{font:700 clamp(1.5rem,3.4vw,2.3rem)/1.2 var(--serif);margin:6px 0 10px}
-.lead p{margin:0 0 12px;font-size:1.08rem;max-width:68ch}
-section.sec{margin-bottom:40px}
-section.sec>h2{font:700 1.5rem/1.2 var(--serif);margin:0 0 14px;padding-bottom:8px;border-bottom:2px solid var(--ink)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px 28px}
-article.s{padding-bottom:16px;border-bottom:1px solid var(--rule)}
+main.wrap{padding-top:26px;padding-bottom:52px}
+.overview{background:var(--card);border:1px solid var(--rule);border-top:4px solid var(--accent);padding:clamp(16px,3vw,30px);margin-bottom:42px}
+.overview h2{font:700 clamp(1.65rem,3.6vw,2.45rem)/1.2 var(--serif);margin:0 0 6px}
+.edition-note{color:var(--muted);font-size:.875rem;margin:0 0 18px}
+.overview-text{max-width:79ch;margin:0 0 15px;line-height:1.65}
+.section-digest .overview-text{margin-top:5px;margin-bottom:12px}
+.digest{margin:0;padding:0;list-style:none}
+.digest li{padding:10px 0;border-top:1px solid var(--rule)}
+.overview .digest li{display:grid;grid-template-columns:minmax(8.5rem,14rem) minmax(0,1fr);column-gap:20px;align-items:baseline}
+.digest p{margin:2px 0 0;color:var(--muted);font-size:.96rem;overflow-wrap:anywhere}
+.digest .section-link{font:700 1rem/1.3 var(--serif);text-decoration:none;color:var(--accent)}
+.topic-link{font-weight:650;text-decoration-color:var(--rule);text-underline-offset:3px;overflow-wrap:anywhere}
+.topic-link:hover,.section-link:hover{color:var(--accent);text-decoration:underline}
+.unavailable{color:var(--muted);font-size:.92rem}
+section.sec{margin-bottom:44px}
+section.sec>h2{font:700 clamp(1.45rem,3vw,1.9rem)/1.2 var(--serif);margin:0 0 16px;padding-bottom:9px;border-bottom:2px solid var(--ink)}
+.section-digest{background:var(--card);border-left:3px solid var(--accent);padding:13px 18px 4px;margin-bottom:22px}
+.section-digest h3{margin:0 0 7px;font:700 1.1rem/1.3 var(--serif)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr));gap:22px 28px}
+article.s{padding-bottom:16px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+article.s:target{outline:2px solid var(--accent);outline-offset:6px}
 article.s h3{font:600 1.08rem/1.35 var(--serif);margin:0 0 6px}
 article.s p{margin:0 0 8px;color:var(--muted);font-size:.95rem}
-.meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.82rem;color:var(--muted)}
-.meta a{color:var(--accent);text-decoration:none;font-weight:600}
+.meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:.875rem;color:var(--muted)}
+.meta a{color:var(--accent);text-decoration:none;font-weight:600;border:1px solid var(--rule);border-radius:3px;padding:1px 5px}
 .meta a:hover{text-decoration:underline}
-.multi{font-weight:600;color:var(--ink)}
+.source-count{font-weight:600;color:var(--ink)}
+.more-sources{margin:12px 0 0;color:var(--muted);font-size:.875rem}
+.more-sources a{color:var(--accent);font-weight:650;margin-inline-start:5px;text-underline-offset:2px}
 .empty,.err{padding:40px 0;text-align:center;color:var(--muted)}
 footer{border-top:1px solid var(--rule);padding:20px 0 40px;color:var(--muted);font-size:.85rem}
-@media (max-width:600px){.lead{padding:18px}}
+@media (max-width:600px){
+  .wrap{padding-inline:16px}
+  .overview .digest li{grid-template-columns:1fr;gap:3px}
+  .section-digest{padding-inline:13px}
+}
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap">
   <h1 class="brand">Η Σύνοψη</h1>
-  <div class="dateline" id="dateline">Φόρτωση…</div>
+  <div class="dateline" id="dateline" role="status">Φόρτωση…</div>
 </div></header>
 <nav class="sections" aria-label="Τομείς"><div class="wrap" id="nav"></div></nav>
 <main class="wrap" id="main"><div class="empty">Φόρτωση ειδήσεων…</div></main>
-<footer><div class="wrap">Οι περιλήψεις είναι αποσπάσματα από τα ίδια τα site. Κάθε θέμα οδηγεί στην πηγή του, όπου υπάρχει το πλήρες κείμενο. Η Σύνοψη δεν παράγει περιεχόμενο και δεν ανήκει σε κανένα από τα μέσα που παραπέμπει.</div></footer>
+<footer><div class="wrap">Κάτω από κάθε θέμα θα βρεις τους συνδέσμους προς τα άρθρα των πηγών.</div></footer>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmtTime = (iso) => iso ? new Date(iso).toLocaleTimeString("el-GR",{hour:"2-digit",minute:"2-digit"}) : "";
+const athens = {timeZone:"Europe/Athens"};
+const clock = new Intl.DateTimeFormat("el-GR",{...athens,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const calendar = new Intl.DateTimeFormat("el-GR",{...athens,weekday:"long",day:"numeric",month:"long",year:"numeric"});
 const safeUrl = (u) => /^https?:\/\//i.test(u) ? u : "#";
 
 function sources(st){
   const links = st.sources.map(s => `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`).join("");
-  const multi = st.sources.length > 1 ? `<span class="multi">${st.sources.length} πηγές</span>` : "";
-  const t = fmtTime(st.published);
-  return `<div class="meta">${t?`<span>${t}</span>`:""}${multi}${links}</div>`;
+  const count = st.sources.length;
+  return `<div class="meta"><span class="source-count">${count} ${count === 1 ? "πηγή" : "πηγές"}</span>${links}</div>`;
 }
 
 function story(st){
-  return `<article class="s"><h3>${esc(st.title)}</h3>${st.snippet?`<p>${esc(st.snippet)}</p>`:""}${sources(st)}</article>`;
+  return `<article class="s" id="${esc(st.id)}"><h3>${esc(st.title)}</h3>${st.snippet ? `<p>${esc(st.snippet)}</p>` : ""}${sources(st)}</article>`;
+}
+
+function digestEntry(st, compact = false){
+  const brief = compact ? "" : st.brief ?? st.snippet;
+  return `<a class="topic-link" href="#${esc(st.id)}">${esc(st.title)}</a>${brief ? `<p>${esc(brief)}</p>` : ""}`;
+}
+
+function additionalLinks(items, sectionId){
+  const links = (items ?? []).filter(item => item.section === sectionId);
+  return links.length ? `<p class="more-sources">Επίσης από ${links.map(({name,url}) => `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", ")}</p>` : "";
+}
+
+function generalDigest(cats, edition){
+  const byCategory = new Map((edition.digest ?? []).map(item => [item.categoryId,item.storyId]));
+  const rows = cats.map(c => {
+    const topic = c.stories.find(s => s.id === byCategory.get(c.id)) ?? c.stories[0];
+    return `<li><a class="section-link" href="#${esc(c.id)}">${esc(c.name)}</a><div>${topic ? digestEntry(topic, Boolean(edition.overview)) : '<span class="unavailable">Χωρίς νεότερο θέμα στην έκδοση.</span>'}</div></li>`;
+  }).join("");
+  const schedule = edition.demo ? "Στιγμιότυπο για προεπισκόπηση" : "Νέες εκδόσεις στις 08:00 και στις 18:00, ώρα Ελλάδας";
+  const method = {ai:"Συνόψεις με AI",mixed:"Μερική σύνθεση με AI",rss:"Σύντομα κείμενα από τις ροές"}[edition.summaryMode];
+  const failed = edition.failed;
+  const statuses = [schedule, method, failed ? `${failed} ${failed === 1 ? "ροή προσωρινά εκτός" : "ροές προσωρινά εκτός"}` : ""].filter(Boolean).join(" · ");
+  const overview = edition.overview ? `<p class="overview-text">${esc(edition.overview)}</p>` : "";
+  return `<section class="overview" id="geniki" aria-labelledby="geniki-title"><h2 id="geniki-title">Γενική σύνοψη</h2><p class="edition-note">${statuses}</p>${overview}<ul class="digest">${rows}</ul>${additionalLinks(edition.links,"geniki")}</section>`;
+}
+
+function section(c,links){
+  const highlights = c.digest ? c.digest.map(id => c.stories.find(s => s.id === id)).filter(Boolean) : c.stories.slice(0,3);
+  const rows = highlights.map(topic => `<li>${digestEntry(topic, Boolean(c.overview))}</li>`).join("");
+  const overview = c.overview ? `<p class="overview-text">${esc(c.overview)}</p>` : "";
+  const digest = rows ? `<div class="section-digest"><h3>Σύνοψη ενότητας</h3>${overview}<ul class="digest">${rows}</ul></div>` : '<p class="unavailable">Χωρίς νεότερο θέμα στην έκδοση.</p>';
+  return `<section class="sec" id="${esc(c.id)}"><h2>${esc(c.name)}</h2>${digest}<div class="grid">${c.stories.map(story).join("")}</div>${additionalLinks(links,c.id)}</section>`;
+}
+
+function anchorId(){
+  const hash = location.hash.slice(1);
+  return hash === "texnologia" ? "tech" : hash;
+}
+
+function markActiveSection(){
+  const current = document.getElementById(anchorId())?.closest("section")?.id ?? "geniki";
+  for (const link of document.querySelectorAll("#nav a")) {
+    const active = link.getAttribute("href") === `#${current}`;
+    link.classList.toggle("on", active);
+    if(active) link.setAttribute("aria-current","location");
+    else link.removeAttribute("aria-current");
+  }
 }
 
 function render(data){
-  const cats = data.categories.filter(c => c.stories.length);
-  $("#dateline").textContent = new Date(data.updated).toLocaleDateString("el-GR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})
-    + " · ενημερώθηκε " + fmtTime(data.updated);
-  if(!cats.length){ $("#main").innerHTML = '<div class="empty">Δεν υπάρχουν ειδήσεις αυτή τη στιγμή. Δοκίμασε ξανά σε λίγο.</div>'; return; }
-
-  // Κεντρικό θέμα: αυτό που καλύπτεται από τις περισσότερες πηγές
-  let best = null;
-  cats.forEach(c => c.stories.forEach(s => { if(!best || s.sources.length > best.s.sources.length) best = {s, c}; }));
-  const leadHtml = `<div class="lead"><span class="cat">${esc(best.c.name)}</span><h2>${esc(best.s.title)}</h2>${best.s.snippet?`<p>${esc(best.s.snippet)}</p>`:""}${sources(best.s)}</div>`;
-
-  const secs = cats.map(c => {
-    const stories = c.stories.filter(s => s !== best.s);
-    if(!stories.length) return "";
-    return `<section class="sec" id="${esc(c.id)}"><h2>${esc(c.name)}</h2><div class="grid">${stories.map(story).join("")}</div></section>`;
-  }).join("");
-
-  $("#main").innerHTML = leadHtml + secs;
-  $("#nav").innerHTML = cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
-
-  const links = [...document.querySelectorAll("#nav a")];
-  const io = new IntersectionObserver(es => es.forEach(e => {
-    if(e.isIntersecting) links.forEach(l => l.classList.toggle("on", l.getAttribute("href") === "#"+e.target.id));
-  }), {rootMargin:"-30% 0px -60% 0px"});
-  document.querySelectorAll("section.sec").forEach(s => io.observe(s));
+  const updated = new Date(data.updated);
+  $("#dateline").textContent = `${calendar.format(updated)} · ${data.demo ? "Δείγμα από τις" : "Έκδοση στις"} ${clock.format(updated)}`;
+  const cats = data.categories.map(c => ({...c,stories:c.stories.map((s,i) => ({...s,id:s.id ?? `thema-${c.id}-${i}`}))}));
+  $("#nav").innerHTML = '<a href="#geniki">Γενική σύνοψη</a>' + cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
+  $("#main").innerHTML = generalDigest(cats,data) + cats.map(category => section(category,data.links)).join("");
+  markActiveSection();
+  document.getElementById(anchorId())?.scrollIntoView();
 }
 
-fetch("news.json",{cache:"no-cache"}).then(r => r.json()).then(render)
+addEventListener("hashchange",markActiveSection);
+const embedded = document.getElementById("edition-data");
+(embedded ? Promise.resolve().then(() => JSON.parse(embedded.textContent)) : fetch("news.json",{cache:"no-cache"}).then(r => {
+  if(!r.ok) throw new Error(String(r.status));
+  return r.json();
+})).then(render)
   .catch(() => { $("#main").innerHTML = '<div class="err">Δεν φορτώθηκαν οι ειδήσεις. Ανανέωσε τη σελίδα.</div>'; $("#dateline").textContent=""; });
 </script>
 </body>

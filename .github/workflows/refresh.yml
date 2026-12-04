@@ -1,13 +1,24 @@
-# Ξαναχτίζει το site στο Netlify κάθε 30 λεπτά (νέα δεδομένα).
-# Ρύθμιση: Netlify → Site configuration → Build & deploy → Build hooks → Add.
-# Μετά: GitHub repo → Settings → Secrets → Actions → NETLIFY_BUILD_HOOK = το URL του hook.
 name: Refresh news
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "0 8,18 * * *"
+      timezone: Europe/Athens
   workflow_dispatch:
+permissions: {}
+concurrency:
+  group: netlify-news-edition
+  cancel-in-progress: false
 jobs:
-  ping:
+  publish-edition:
     runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - run: curl -s -X POST -d '{}' "${{ secrets.NETLIFY_BUILD_HOOK }}"
+      - name: Trigger the Netlify build
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+        run: |
+          if [[ -z "$NETLIFY_BUILD_HOOK" ]]; then
+            echo '::error::Configure the NETLIFY_BUILD_HOOK repository secret.'
+            exit 1
+          fi
+          curl --silent --show-error --fail --max-time 25 --output /dev/null --json '{}' "$NETLIFY_BUILD_HOOK"

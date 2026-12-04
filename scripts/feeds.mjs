@@ -1,30 +1,51 @@
-// Κατηγορίες και RSS feeds. Πρόσθεσε/αφαίρεσε ελεύθερα.
-// ΣΗΜΑΝΤΙΚΟ: έλεγξε ότι κάθε URL δουλεύει (ανοιξέ το στον browser).
-// Όποιο feed αποτύχει, το script απλά το προσπερνά.
 export const CATEGORIES = [
-  { id: "politiki", name: "Πολιτική", feeds: [
-    { source: "ΕΡΤ", url: "https://www.ertnews.gr/eidiseis/politiki/feed/" },
-    { source: "iefimerida", url: "https://www.iefimerida.gr/rss.xml" },
-  ]},
-  { id: "oikonomia", name: "Οικονομία", feeds: [
-    { source: "ΕΡΤ", url: "https://www.ertnews.gr/eidiseis/oikonomia/feed/" },
-    { source: "Naftemporiki", url: "https://www.naftemporiki.gr/feed/" },
-  ]},
-  { id: "kosmos", name: "Κόσμος", feeds: [
-    { source: "ΕΡΤ", url: "https://www.ertnews.gr/eidiseis/kosmos/feed/" },
-  ]},
-  { id: "athlitika", name: "Αθλητισμός", feeds: [
-    { source: "ΕΡΤ", url: "https://www.ertnews.gr/eidiseis/athlitika/feed/" },
-  ]},
-  { id: "tech", name: "Τεχνολογία", feeds: [
-    { source: "in.gr", url: "https://www.in.gr/tech/feed/" },
-  ]},
-  { id: "politismos", name: "Πολιτισμός", feeds: [
-    { source: "ΕΡΤ", url: "https://www.ertnews.gr/eidiseis/politismos/feed/" },
-  ]},
+  { id: 'ellada', name: 'Ελλάδα', labels: ['ellada', 'greece', 'society', 'koinonia', 'weather', 'ελλαδα', 'κοινωνια', 'καιρος', 'ερτ3'] },
+  { id: 'politiki', name: 'Πολιτική', labels: ['politiki', 'politics', 'πολιτικη', 'πολιτικη γραμματεια', 'κομματα', 'αντιπολιτευση'] },
+  { id: 'kosmos', name: 'Κόσμος', labels: ['kosmos', 'world', 'diethni', 'international', 'κοσμοσ', 'διεθνη', 'διεθνη νεα', 'ευρωπη'] },
+  { id: 'oikonomia', name: 'Οικονομία', labels: ['oikonomia', 'economy', 'finance', 'financial', 'business', 'markets', 'money', 'οικονομια', 'οικονομια & αγορεσ', 'διεθνησ οικονομια', 'χρημα', 'αγορεσ', 'επιχειρησεισ', 'χρηματιστηριο'] },
+  { id: 'tech', name: 'Τεχνολογία & Επιστήμη', labels: ['tech', 'techscience', 'technology', 'science', 'in-science', 'epistimi', 'tech & science', 'τεχνολογια', 'τεχνολογια & επιστημη', 'επιστημη & τεχνολογια', 'επιστημη', 'διαστημα'] },
+  { id: 'paideia', name: 'Παιδεία', labels: ['paideia', 'education', 'ekpaideysi', 'ekpaideusi', 'ekpaidefsi', 'παιδεια', 'εκπαιδευση', 'σχολεια', 'πανελληνιεσ'] },
+  { id: 'politismos', name: 'Πολιτισμός', labels: ['politismos', 'culture', 'arts', 'music', 'cinema', 'theater', 'theatre', 'tehnes', 'πολιτισμοσ', 'τεχνεσ', 'μουσικη', 'θεατρο', 'κινηματογραφοσ', 'βιβλιο'] },
+  { id: 'athlitika', name: 'Αθλητικά', labels: ['athlitika', 'athlitismos', 'sports', 'αθλητικα', 'αθλητισμοσ', 'αθλητισμοσ & σπορ', 'σπορ', 'μπασκετ', 'ποδοσφαιρο'] },
 ];
 
-export const ITEMS_PER_FEED = 8;       // πόσα άρθρα κρατάμε από κάθε feed
-export const ITEMS_PER_CATEGORY = 8;   // πόσα θέματα δείχνουμε ανά τομέα
-export const SNIPPET_MAX = 200;        // μέγιστο μήκος περίληψης (χαρακτήρες)
-export const MAX_AGE_HOURS = 36;       // αγνοούμε παλαιότερα άρθρα
+export const FEEDS = [
+  { name: 'enikos', url: 'https://www.enikos.gr/feed/' },
+  { name: 'Documento', url: 'https://www.documentonews.gr/feed/' },
+  { name: 'Πρώτο Θέμα', url: 'https://www.protothema.gr/rss' },
+  { name: 'CNN Greece', url: 'https://www.cnn.gr/eidhseis?format=feed&type=rss' },
+  { name: 'ΕΡΤ News', url: 'https://www.ertnews.gr/feed/' },
+  { name: 'Η Καθημερινή', url: 'https://feeds.feedburner.com/kathimerini/DJpy', articleHost: 'kathimerini.gr' },
+  { name: 'Τα Νέα', url: 'https://www.tanea.gr/feed/' },
+  { name: 'Το Βήμα', url: 'https://www.tovima.gr/feed/' },
+  { name: 'Ναυτεμπορική', url: 'https://www.naftemporiki.gr/rssFeed' },
+  { name: 'Η Εφημερίδα των Συντακτών', url: 'https://www.efsyn.gr/rss.xml' },
+  { name: 'Αυγή', url: 'https://www.avgi.gr/rss.xml' },
+  { name: 'Δημοκρατία', url: 'https://www.dimokratia.gr/feed/' },
+  { name: 'Ελεύθερος Τύπος', url: 'https://eleftherostypos.gr/feed' },
+  { name: 'Esos', url: 'https://www.esos.gr/rss.xml', category: 'paideia' },
+  { name: 'in.gr', url: 'https://www.in.gr/feed/' },
+  { name: 'in.gr', url: 'https://www.in.gr/world/feed/', category: 'kosmos' },
+  { name: 'in.gr', url: 'https://www.in.gr/sports/feed/', category: 'athlitika' },
+  { name: 'Ναυτεμπορική', url: 'https://www.naftemporiki.gr/finance/feed/', category: 'oikonomia' },
+  { name: 'Ναυτεμπορική', url: 'https://www.naftemporiki.gr/culture/feed/', category: 'politismos' },
+  { name: 'Ναυτεμπορική', url: 'https://www.naftemporiki.gr/techscience/feed/', category: 'tech' },
+  { name: 'Newsbeast', url: 'https://www.newsbeast.gr/feed' },
+];
+
+const permissionedFeeds = [
+  { key: 'alfavita', name: 'Alfavita', url: 'https://www.alfavita.gr/rss.xml', home: 'https://www.alfavita.gr/ekpaideysi', section: 'paideia' },
+  { key: 'gazzetta', name: 'Gazzetta', url: 'https://www.gazzetta.gr/rss', home: 'https://www.gazzetta.gr/', category: 'athlitika', section: 'athlitika' },
+  { key: 'newsgr', name: 'News.gr', url: 'https://www.news.gr/rss.ashx', home: 'https://www.news.gr/', section: 'geniki' },
+];
+
+export function sourceConfig(allowed = '') {
+  const permissions = new Set(allowed.split(',').map(key => key.trim().toLowerCase()));
+  const privateFeeds = permissionedFeeds.filter(feed => permissions.has(feed.key));
+  const links = permissionedFeeds.filter(feed => !permissions.has(feed.key))
+    .map(({ name, home, section }) => ({ name, url: home, section }));
+  return { feeds: [...FEEDS, ...privateFeeds], links };
+}
+
+export const MAX_AGE_HOURS = 36;
+export const ITEMS_PER_CATEGORY = 12;

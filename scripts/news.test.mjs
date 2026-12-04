@@ -384,7 +384,7 @@ test('the homepage shows one article and three headlines per category, with sepa
     overviewParagraphs: [
       { categoryId: 'ellada', text: 'Η πρώτη παράγραφος γράφτηκε για την αρχική.' },
       { categoryId: 'politiki', text: 'Παράλληλα, την Παρασκευή συνεδριάζει η επιτροπή.' },
-      { categoryId: 'kosmos', text: 'Πέντε εργαζόμενοι νοσηλεύονται μετά το συμβάν.' },
+      { categoryId: 'kosmos', text: 'Στα διεθνή νέα, πέντε εργαζόμενοι νοσηλεύονται μετά το συμβάν.' },
       { categoryId: 'oikonomia', text: 'Όσον αφορά την οικονομία, οι πληρωμές ξεκινούν σήμερα.' },
       { categoryId: 'tech', text: 'Νέα Υόρκη και Βοστώνη φιλοξενούν το συνέδριο τεχνολογίας.' },
     ],
@@ -405,12 +405,13 @@ test('the homepage shows one article and three headlines per category, with sepa
   const bulletin = home.match(/<article class="overview"[\s\S]*?<\/article>/)[0];
   assert.equal((bulletin.match(/class="overview-text"/g) ?? []).length, 9);
   assert.match(bulletin, /Η πρώτη παράγραφος γράφτηκε για την αρχική/);
-  assert.match(bulletin, /Στη Θεσσαλονίκη, οι συντάκτες/);
-  assert.match(bulletin, /Στην πολιτική επικαιρότητα, την Παρασκευή συνεδριάζει η επιτροπή\./);
-  assert.match(bulletin, /Στα διεθνή νέα, πέντε εργαζόμενοι νοσηλεύονται/);
-  assert.match(bulletin, /Όσον αφορά την οικονομία, οι πληρωμές ξεκινούν σήμερα\./);
+  assert.equal((bulletin.match(/<strong>/g) ?? []).length, 8);
+  assert.match(bulletin, /<strong>Στη Θεσσαλονίκη<\/strong>, οι συντάκτες/);
+  assert.match(bulletin, /<strong>Στην πολιτική επικαιρότητα<\/strong>, την Παρασκευή συνεδριάζει η επιτροπή\./);
+  assert.match(bulletin, /<strong>Στα διεθνή νέα<\/strong>, πέντε εργαζόμενοι νοσηλεύονται/);
+  assert.match(bulletin, /<strong>Όσον αφορά την οικονομία<\/strong>, οι πληρωμές ξεκινούν σήμερα\./);
   assert.equal((bulletin.match(/Όσον αφορά την οικονομία/g) ?? []).length, 1);
-  assert.match(bulletin, /Στην τεχνολογία και την επιστήμη, Νέα Υόρκη/);
+  assert.match(bulletin, /<strong>Στην τεχνολογία και την επιστήμη<\/strong>, Νέα Υόρκη/);
   assert.doesNotMatch(bulletin, /<ul|class="topic-link"/);
   const cards = home.match(/<section class="highlights-card">[\s\S]*?<\/section>/g);
   assert.equal(cards.length, 9);
@@ -422,6 +423,7 @@ test('the homepage shows one article and three headlines per category, with sepa
   const section = nodes['#main'].innerHTML;
   assert.equal(document.title, 'Θεσσαλονίκη — Η Σύνοψη');
   assert.equal((section.match(/class="overview-text"/g) ?? []).length, 3);
+  assert.doesNotMatch(section, /<strong>/);
   assert.equal((section.match(/class="s"/g) ?? []).length, 4);
   assert.match(section, /https:\/\/news.example\/article/);
   assert.doesNotMatch(section, /class="highlights-card"/);

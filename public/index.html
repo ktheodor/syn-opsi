@@ -34,10 +34,10 @@ nav.sections a{white-space:nowrap;text-decoration:none;padding:6px 14px;border-r
 nav.sections a:hover{background:var(--rule)}
 nav.sections a.on{background:var(--accent);color:var(--accent-ink)}
 main.wrap{padding-top:26px;padding-bottom:52px}
-.overview{background:var(--card);border:1px solid var(--rule);border-top:4px solid var(--accent);padding:clamp(18px,4vw,36px);margin-bottom:32px}
+.overview{background:var(--card);border:1px solid var(--rule);border-top:4px solid var(--accent);padding:clamp(14px,2.4vw,26px);margin-bottom:32px}
 .overview h2{font:700 clamp(1.65rem,3.6vw,2.45rem)/1.2 var(--serif);margin:0 0 6px}
-.overview-inner{max-width:76ch;margin-inline:auto}
 .edition-note{color:var(--muted);font-size:.875rem;margin:0 0 18px}
+.overview-text,article.s p{text-align:justify;hyphens:auto}
 .overview-text{margin:0;line-height:1.72;overflow-wrap:anywhere}
 .overview-text + .overview-text{margin-top:.85rem}
 .highlights{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
@@ -116,9 +116,19 @@ function storyParagraph(story){
   return /[.?!…;][»”"]?$/u.test(text) ? text : `${text}.`;
 }
 
+const sentenceOpeners = new Set([
+  "Ο","Η","Το","Οι","Τα","Τον","Την","Τη","Τους","Τις","Των","Μια","Μία","Ένα","Ένας",
+  "Στο","Στη","Στην","Στον","Στα","Στις","Στους","Με","Μετά","Πριν","Από","Για",
+  "Δύο","Τρεις","Τέσσερις","Πέντε","Έξι","Επτά","Οκτώ","Εννέα","Δέκα",
+  "Σήμερα","Χθες","Πάνω","Περισσότεροι","Περισσότερες","Ωστόσο"
+]);
+
 function connectParagraph(text, lead){
-  return text.replace(/^(Ο|Η|Το|Οι|Τα|Μια|Μία|Ένα|Ένας|Με|Από|Για)(?=\s)/u,
-    word => `${lead}, ${word.toLocaleLowerCase("el")}`);
+  const continuation = text.replace(/^\p{Lu}\p{Ll}*(?=[\s,])/u, word => {
+    const adjective = /^(?:Νέα|Νέο|Νέες|Νέοι|Ελεύθερη)\s+\p{Ll}/u.test(text);
+    return sentenceOpeners.has(word) || adjective ? word.toLocaleLowerCase("el") : word;
+  });
+  return `${lead}, ${continuation}`;
 }
 
 function sectionParagraphs(category){
@@ -132,21 +142,30 @@ function sectionParagraphs(category){
 function generalParagraphs(categories, edition){
   const authored = new Map((edition.overviewParagraphs ?? []).map(({categoryId,text}) => [categoryId,text]));
   if (!authored.size && edition.overview) return [edition.overview];
-  const leads = {
-    ellada:"Στην Ελλάδα", thessaloniki:"Στη Θεσσαλονίκη", politiki:"Στην πολιτική επικαιρότητα",
-    kosmos:"Στα διεθνή", oikonomia:"Στην οικονομία", tech:"Στην τεχνολογία και την επιστήμη",
-    paideia:"Στην παιδεία", politismos:"Στον πολιτισμό", athlitika:"Στα αθλητικά"
+  const transitions = {
+    thessaloniki:["Στη Θεσσαλονίκη", /^(?:Στη Θεσσαλονίκη|Στη συμπρωτεύουσα)/iu],
+    politiki:["Στην πολιτική επικαιρότητα", /^(?:Στην πολιτική|Στον πολιτικό|Σε πολιτικό επίπεδο)/iu],
+    kosmos:["Στα διεθνή νέα", /^(?:Στα διεθνή|Στις διεθνείς ειδήσεις|Στη διεθνή επικαιρότητα|Στον κόσμο)/iu],
+    oikonomia:["Όσον αφορά την οικονομία", /^(?:Στην οικονομία|Στα οικονομικά|(?:Στον|Όσον αφορά τον) τομέα της οικονομίας|Όσον αφορά την οικονομία)/iu],
+    tech:["Στην τεχνολογία και την επιστήμη", /^(?:Στην τεχνολογία|Στην επιστήμη|Στα τεχνολογικά|Στον χώρο της (?:τεχνολογίας|επιστήμης))/iu],
+    paideia:["Περνώντας στην παιδεία", /^(?:(?:Περνώντας )?στην παιδεία|Στην εκπαίδευση|Στον τομέα της παιδείας)/iu],
+    politismos:["Στον πολιτισμό", /^(?:Στον πολιτισμό|Στα πολιτιστικά|Στον χώρο του πολιτισμού)/iu],
+    athlitika:["Στα αθλητικά", /^(?:Στα αθλητικά|Στα σπορ|Στον αθλητισμό|Στην αθλητική επικαιρότητα)/iu],
   };
   return categories.map(category => {
     const text = authored.get(category.id) || sectionParagraphs(category)[0] || category.stories.map(storyParagraph).find(Boolean);
-    return text && !authored.has(category.id) ? connectParagraph(text,leads[category.id] ?? "Παράλληλα") : text;
+    const transition = transitions[category.id];
+    if (!text || !transition) return text;
+    const [lead, namesCategory] = transition;
+    const paragraph = text.replace(/^(?:Παράλληλα|Στο μεταξύ|Σε άλλη εξέλιξη),\s+/iu,"");
+    return namesCategory.test(paragraph) ? text : connectParagraph(paragraph,lead);
   }).filter(Boolean);
 }
 
 function bulletin(title, paragraphs, note = "", links = ""){
   const content = paragraphs.length ? paragraphs.map(text => `<p class="overview-text">${esc(text)}</p>`).join("")
     : '<p class="unavailable">Χωρίς κείμενο σύνοψης στην έκδοση.</p>';
-  return `<article class="overview" aria-labelledby="page-title"><div class="overview-inner"><h2 id="page-title" tabindex="-1">${esc(title)}</h2>${note ? `<p class="edition-note">${esc(note)}</p>` : ""}${content}${links}</div></article>`;
+  return `<article class="overview" aria-labelledby="page-title"><h2 id="page-title" tabindex="-1">${esc(title)}</h2>${note ? `<p class="edition-note">${esc(note)}</p>` : ""}${content}${links}</article>`;
 }
 
 function homepage(categories,edition){

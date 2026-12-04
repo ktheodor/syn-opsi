@@ -1,0 +1,4 @@
+{"updated":"2026-12-04T09:00:00.000Z","categories":[
+{"id":"politiki","name":"Πολιτική","stories":[{"title":"Δείγμα θέματος: τα πραγματικά νέα θα εμφανιστούν μετά το πρώτο build","snippet":"Αυτό είναι δοκιμαστικό περιεχόμενο. Στο Netlify, το script διαβάζει τα RSS και αντικαθιστά αυτό το αρχείο.","published":"2026-12-04T08:30:00.000Z","sources":[{"name":"ΕΡΤ","url":"https://www.ertnews.gr"},{"name":"iefimerida","url":"https://www.iefimerida.gr"}]}]},
+{"id":"oikonomia","name":"Οικονομία","stories":[{"title":"Δείγμα θέματος οικονομίας","snippet":"Σύντομη περίληψη 1-2 γραμμών με σύνδεσμο προς την πηγή.","published":"2026-12-04T07:45:00.000Z","sources":[{"name":"Naftemporiki","url":"https://www.naftemporiki.gr"}]}]}
+]}

@@ -1,0 +1,11 @@
+[build]
+  command = "node scripts/fetch-news.mjs"
+  publish = "public"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+[[headers]]
+  for = "/news.json"
+  [headers.values]
+    Cache-Control = "public, max-age=300"

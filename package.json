@@ -1,0 +1,6 @@
+{
+  "name": "greek-brief",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node scripts/fetch-news.mjs" }
+}

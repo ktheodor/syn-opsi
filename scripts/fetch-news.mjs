@@ -12,9 +12,13 @@ const { edition, evidence } = makeEdition(articles, { now, failed, feedCount });
 if (!edition.digest.length) throw new Error('Καμία πρόσφατη είδηση από τις ροές RSS. Η προηγούμενη έκδοση διατηρείται.');
 
 edition.links = links;
+// Προτεραιότητα στο Gemini (διαθέτει δωρεάν επίπεδο)· αλλιώς OpenAI· αλλιώς μόνο αποσπάσματα RSS.
+const provider = process.env.GEMINI_API_KEY?.trim() ? 'gemini' : 'openai';
 await addAiSummaries(edition, evidence, {
-  apiKey: process.env.OPENAI_API_KEY,
-  model: process.env.SYNOPSI_OPENAI_MODEL,
+  provider,
+  apiKey: provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY,
+  model: provider === 'gemini' ? process.env.SYNOPSI_GEMINI_MODEL : process.env.SYNOPSI_OPENAI_MODEL,
+  thinkingLevel: process.env.SYNOPSI_GEMINI_THINKING?.trim().toLowerCase() || undefined,
 });
 
 const publicDirectory = new URL('../public/', import.meta.url);

@@ -129,3 +129,51 @@ test('AI detects a differently worded duplicate across sections before summarizi
   assert.equal(stories[0].sources.length, 2);
   assert.equal(edition.digest.length, 1);
 });
+
+const geminiReply = (result, finishReason = 'STOP') => Response.json({
+  candidates: [{ finishReason, content: { parts: [{ thought: true, text: 'σκέψη' }, { text: JSON.stringify(result) }] } }],
+});
+
+test('Gemini: sends the key in a header and reads the structured JSON reply', async () => {
+  const { edition, evidence } = makeEdition(deadlineTitles.map((title, index) => article(title, index)), { now });
+  const urls = [];
+  const transport = async (url, request) => {
+    urls.push(url);
+    assert.equal(request.headers['x-goog-api-key'], 'free-key');
+    assert.ok(!url.includes('free-key'));
+    const body = JSON.parse(request.body);
+    assert.equal(body.generationConfig.responseMimeType, 'application/json');
+    assert.ok(body.generationConfig.responseJsonSchema);
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'low');
+    const input = JSON.parse(body.contents[0].parts[0].text);
+    const result = 'stories' in (body.generationConfig.responseJsonSchema.properties ?? {}) ? {
+      overview: 'Η προθεσμία για αιτήσεις στη σχετική ηλεκτρονική υπηρεσία λήγει σήμερα.',
+      stories: [{ id: input.stories[0].id, summary: 'Οι δικαιούχοι έχουν έως τις 18:00 για να υποβάλουν την αίτηση για το επίδομα παιδιού.' }],
+    } : { overview: 'Η βασική οικονομική εξέλιξη αφορά τη λήξη της προθεσμίας για το επίδομα παιδιού.' };
+    return geminiReply(result);
+  };
+
+  await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport });
+  assert.ok(urls.every(url => url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent')));
+  assert.equal(edition.summaryMode, 'ai');
+  assert.match(edition.overview, /βασική οικονομική εξέλιξη/);
+  const economy = edition.categories.find(category => category.id === 'oikonomia');
+  assert.match(economy.stories[0].snippet, /Οι δικαιούχοι/);
+});
+
+test('Gemini: waits and retries after a rate-limit response, then falls back to RSS if it keeps failing', async () => {
+  const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  let calls = 0;
+  const transport = async () => { calls += 1; return new Response('quota', { status: 429 }); };
+  await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport, retryDelay: 1 });
+  assert.equal(edition.summaryMode, 'rss');
+  assert.equal(calls, 6); // 3 προσπάθειες για τη σύνοψη ενότητας + 3 για τη γενική σύνοψη
+});
+
+test('Gemini: a truncated reply is rejected instead of published', async () => {
+  const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  const transport = async () => geminiReply({ overview: 'Κομμένη απάντηση που δεν πρέπει να δημοσιευτεί.' }, 'MAX_TOKENS');
+  await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport });
+  assert.equal(edition.summaryMode, 'rss');
+  assert.equal(edition.overview, undefined);
+});

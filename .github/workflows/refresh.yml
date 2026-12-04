@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "0 8,18 * * *"
       timezone: Europe/Athens
+  push:
+    branches: [main]
+    paths: [.github/workflows/refresh.yml]
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -10,15 +13,45 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish-edition:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
-      - name: Trigger the Netlify build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Generate the news edition
         env:
-          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SYNOPSI_GEMINI_MODEL: ${{ vars.SYNOPSI_GEMINI_MODEL }}
+          SYNOPSI_GEMINI_THINKING: ${{ vars.SYNOPSI_GEMINI_THINKING }}
+          SYNOPSI_OPENAI_MODEL: ${{ vars.SYNOPSI_OPENAI_MODEL }}
+          SYNOPSI_RSS_PERMISSIONS: ${{ vars.SYNOPSI_RSS_PERMISSIONS }}
+        run: npm run build
+      - name: Publish the news data
+        shell: bash
         run: |
-          if [[ -z "$NETLIFY_BUILD_HOOK" ]]; then
-            echo '::error::Configure the NETLIFY_BUILD_HOOK repository secret.'
-            exit 1
-          fi
-          curl --silent --show-error --fail --max-time 25 --output /dev/null --json '{}' "$NETLIFY_BUILD_HOOK"
+          data_ref=refs/heads/news-data
+          parent=()
+          status=0
+          git ls-remote --exit-code origin "$data_ref" >/dev/null || status=$?
+          case "$status" in
+            0)
+              git fetch --no-tags --depth=1 origin "$data_ref"
+              previous=$(git rev-parse FETCH_HEAD)
+              parent=(-p "$previous")
+              ;;
+            2) ;; # The first edition creates the data branch.
+            *) exit "$status" ;;
+          esac
+
+          blob=$(git hash-object -w -- public/news.json)
+          tree=$(printf '100644 blob %s\tnews.json\n' "$blob" | git mktree)
+          commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" "${parent[@]}" -m "Publish news edition")
+          git push origin "$commit:$data_ref"

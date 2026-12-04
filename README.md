@@ -8,18 +8,20 @@
 
 ## Σύνδεση του AI
 
-Το AI είναι προαιρετικό. Χωρίς κλειδί, η σελίδα δείχνει τα αποσπάσματα των RSS και δεν γίνεται καμία εξωτερική κλήση. 
+Το AI είναι προαιρετικό. Για σύνοψη με Gemini, αποθήκευσε το κλειδί ως `GEMINI_API_KEY` στο GitHub, από **Settings → Secrets and variables → Actions → New repository secret**. Για OpenAI χρησιμοποίησε το secret `OPENAI_API_KEY`. Χωρίς κλειδί AI, η έκδοση χρησιμοποιεί τα RSS.
 
 Το AI παίρνει τους τίτλους και περιορισμένα αποσπάσματα από τα κείμενα που διαθέτουν τα RSS. Ελέγχει για διπλές καταχωρίσεις με διαφορετική διατύπωση, βλέπει μαζί την κάλυψη από έως οκτώ μέσα ανά θέμα και συνθέτει τις επιμέρους συνόψεις, τη σύνοψη ενότητας και τη γενική σύνοψη. Οι σύνδεσμοι προκύπτουν από τις ροές, ανεξάρτητα από το AI. Η έκδοση εμφανίζει συνδυασμό αποσπασμάτων και ενημερώνει τον αναγνώστη όταν δεν υπάρχει κλειδί ή όταν μέρος της σύνθεσης αποτύχει.
 
 ## Αυτόματες εκδόσεις
 
-Το [GitHub Actions workflow](.github/workflows/refresh.yml) ζητά από το Netlify νέα έκδοση στις **08:00 και στις 18:00 ώρα Ελλάδας**, με ζώνη `Europe/Athens` για αυτόματη προσαρμογή στη θερινή ώρα. Για να ενεργοποιηθεί, πρόσθεσε στο Netlify ένα Build hook για τον κλάδο `main`. Στο GitHub αποθήκευσε μόνο το URL του hook ως secret του αποθετηρίου με όνομα `NETLIFY_BUILD_HOOK`. Η καρτέλα **Actions → Refresh news → Run workflow** επιτρέπει έκτακτη έκδοση. Σε καθολική αστοχία των ροών, το build αποτυγχάνει ώστε να μένει διαθέσιμη η τελευταία επιτυχημένη έκδοση.
+Το [GitHub Actions workflow](.github/workflows/refresh.yml) δημιουργεί νέα έκδοση στις **08:00 και στις 18:00 ώρα Ελλάδας** και δημοσιεύει το `news.json` στον κλάδο `news-data`. Η σελίδα στο Netlify διαβάζει απευθείας αυτό το αρχείο. Κράτησε το `main` ως κλάδο παραγωγής στο Netlify για τα deploys της σελίδας.
 
-[Netlify Build hooks](https://docs.netlify.com/build/configure-builds/build-hooks/) · [Προγραμματισμός GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule)
+Η καρτέλα **Actions → Refresh news → Run workflow** επιτρέπει έκτακτη έκδοση. Σε καθολική αστοχία των ροών παραμένει διαθέσιμη η τελευταία επιτυχημένη έκδοση. Οι προαιρετικές ρυθμίσεις `SYNOPSI_GEMINI_MODEL`, `SYNOPSI_GEMINI_THINKING`, `SYNOPSI_OPENAI_MODEL` και `SYNOPSI_RSS_PERMISSIONS` ορίζονται στην καρτέλα **Variables** δίπλα στα secrets του GitHub Actions.
+
+[Προγραμματισμός GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule)
 
 ## Alfavita, Gazzetta και News.gr
 
-Στη δημόσια έκδοση εμφανίζονται ως απευθείας σύνδεσμοι με βάση τους όρους διάθεσης των RSS τους. Με τη σχετική άδεια χρήσης από το αντίστοιχο μέσο, δήλωσε στη μεταβλητή του build `SYNOPSI_RSS_PERMISSIONS` μόνο τους κωδικούς των ροών που μπορείς να ενσωματώσεις, χωρισμένους με κόμμα. Οι κωδικοί είναι `alfavita`, `gazzetta` και `newsgr`.
+Στη δημόσια έκδοση εμφανίζονται ως απευθείας σύνδεσμοι με βάση τους όρους διάθεσης των RSS τους. Με τη σχετική άδεια χρήσης από το αντίστοιχο μέσο, δήλωσε στη μεταβλητή `SYNOPSI_RSS_PERMISSIONS` μόνο τους κωδικούς των ροών που μπορείς να ενσωματώσεις, χωρισμένους με κόμμα. Οι κωδικοί είναι `alfavita`, `gazzetta` και `newsgr`.
 
 [Όροι Alfavita](https://www.alfavita.gr/ekpaideysi/141048_oroi-hrisis) · [Όροι Gazzetta](https://www.gazzetta.gr/oroi-xrisis) · [Όροι News.gr](https://www.news.gr/rss-feed)

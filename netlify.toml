@@ -1,9 +1,6 @@
 [build]
-  command = "node scripts/fetch-news.mjs"
+  command = "test -s public/index.html"
   publish = "public"
-
-[build.environment]
-  NODE_VERSION = "22"
 
 [[headers]]
   for = "/news.json"

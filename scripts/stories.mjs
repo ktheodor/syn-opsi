@@ -135,23 +135,28 @@ function synthesize(articles, lead) {
 }
 
 function summarizeTopic(group) {
-  const [lead] = group;
+  const [newest] = group;
+  const excerptSources = group.filter(article => !article.originalOnly);
+  const lead = excerptSources[0] ?? newest;
+  const needsHeadline = !excerptSources.length;
   const sources = [...new Map([...group].reverse().map(article => [article.source.name, article.source])).values()].reverse();
   const categoryVotes = new Map();
   for (const article of group) {
     if (!categoryVotes.has(article.category)) categoryVotes.set(article.category, new Set());
     categoryVotes.get(article.category).add(article.source.name);
   }
-  const [category] = [...categoryVotes].sort((a, b) => b[1].size - a[1].size)[0];
-  const id = `thema-${createHash('sha256').update(lead.source.url).digest('hex').slice(0, 14)}`;
+  const localCoverage = categoryVotes.has('thessaloniki') && [...categoryVotes.keys()].every(category => category === 'thessaloniki' || category === 'ellada');
+  const category = localCoverage ? 'thessaloniki' : [...categoryVotes].sort((a, b) => b[1].size - a[1].size)[0][0];
+  const id = `thema-${createHash('sha256').update(newest.source.url).digest('hex').slice(0, 14)}`;
 
   return {
     id,
-    title: lead.title,
-    published: new Date(lead.time).toISOString(),
+    title: needsHeadline ? `Είδηση από το ${lead.source.name}` : lead.title,
+    published: new Date(newest.time).toISOString(),
     category,
     sources,
-    ...synthesize(group, lead),
+    ...(needsHeadline ? { needsHeadline: true } : {}),
+    ...synthesize(excerptSources, lead),
   };
 }
 

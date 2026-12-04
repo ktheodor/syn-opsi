@@ -26,6 +26,7 @@ a{color:inherit}
 .wrap{max-width:1180px;margin:0 auto;padding:0 20px}
 header.top{border-bottom:3px double var(--ink);padding:22px 0 14px;text-align:center}
 .brand{font:700 clamp(2rem,5vw,3.2rem)/1.05 var(--serif);margin:0;letter-spacing:-.01em}
+.brand a{text-decoration:none}
 .dateline{color:var(--muted);font-size:.9rem;margin-top:6px}
 nav.sections{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--rule)}
 nav.sections .wrap{display:flex;gap:6px;overflow-x:auto;padding-top:8px;padding-bottom:8px;scrollbar-width:thin}
@@ -36,12 +37,14 @@ main.wrap{padding-top:26px;padding-bottom:52px}
 .overview{background:var(--card);border:1px solid var(--rule);border-top:4px solid var(--accent);padding:clamp(16px,3vw,30px);margin-bottom:42px}
 .overview h2{font:700 clamp(1.65rem,3.6vw,2.45rem)/1.2 var(--serif);margin:0 0 6px}
 .edition-note{color:var(--muted);font-size:.875rem;margin:0 0 18px}
-.overview-text{max-width:79ch;margin:0 0 15px;line-height:1.65}
-.section-digest .overview-text{margin-top:5px;margin-bottom:12px}
+.overview-paragraphs{max-width:79ch;margin:5px 0 14px}
+.overview-text{margin:0;line-height:1.65;overflow-wrap:anywhere}
+.overview-text + .overview-text{margin-top:.7rem}
 .digest{margin:0;padding:0;list-style:none}
 .digest li{padding:10px 0;border-top:1px solid var(--rule)}
 .overview .digest li{display:grid;grid-template-columns:minmax(8.5rem,14rem) minmax(0,1fr);column-gap:20px;align-items:baseline}
 .digest p{margin:2px 0 0;color:var(--muted);font-size:.96rem;overflow-wrap:anywhere}
+.digest .overview-text{margin-top:5px;color:var(--ink)}
 .digest .section-link{font:700 1rem/1.3 var(--serif);text-decoration:none;color:var(--accent)}
 .topic-link{font-weight:650;text-decoration-color:var(--rule);text-underline-offset:3px;overflow-wrap:anywhere}
 .topic-link:hover,.section-link:hover{color:var(--accent);text-decoration:underline}
@@ -72,7 +75,7 @@ footer{border-top:1px solid var(--rule);padding:20px 0 40px;color:var(--muted);f
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <h1 class="brand">Η Σύνοψη</h1>
+  <h1 class="brand"><a href="#geniki">Η Σύνοψη</a></h1>
   <div class="dateline" id="dateline" role="status">Φόρτωση…</div>
 </div></header>
 <nav class="sections" aria-label="Τομείς"><div class="wrap" id="nav"></div></nav>
@@ -101,31 +104,40 @@ function digestEntry(st, compact = false){
   return `<a class="topic-link" href="#${esc(st.id)}">${esc(st.title)}</a>${brief ? `<p>${esc(brief)}</p>` : ""}`;
 }
 
-function additionalLinks(items, sectionId){
-  const links = (items ?? []).filter(item => item.section === sectionId);
-  return links.length ? `<p class="more-sources">Επίσης από ${links.map(({name,url}) => `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", ")}</p>` : "";
+function additionalLinks(items, sectionId, practical = false){
+  const links = (items ?? []).filter(item => item.section === sectionId && Boolean(item.practical) === practical);
+  const label = practical ? "Ανακοινώσεις και συγκοινωνίες" : "Επίσης από";
+  return links.length ? `<p class="more-sources">${label} · ${links.map(({name,url}) => `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join(", ")}</p>` : "";
+}
+
+function overviewText(paragraphs){
+  return paragraphs.length ? `<div class="overview-paragraphs">${paragraphs.map(text => `<p class="overview-text">${esc(text)}</p>`).join("")}</div>` : "";
 }
 
 function generalDigest(cats, edition){
   const byCategory = new Map((edition.digest ?? []).map(item => [item.categoryId,item.storyId]));
+  const paragraphs = new Map((edition.overviewParagraphs ?? []).map(paragraph => [paragraph.categoryId,paragraph.text]));
   const rows = cats.map(c => {
     const topic = c.stories.find(s => s.id === byCategory.get(c.id)) ?? c.stories[0];
-    return `<li><a class="section-link" href="#${esc(c.id)}">${esc(c.name)}</a><div>${topic ? digestEntry(topic, Boolean(edition.overview)) : '<span class="unavailable">Χωρίς νεότερο θέμα στην έκδοση.</span>'}</div></li>`;
+    const text = paragraphs.get(c.id);
+    const highlight = topic ? digestEntry(topic, Boolean(text || edition.overview)) : '<span class="unavailable">Χωρίς νεότερο θέμα στην έκδοση.</span>';
+    return `<li><a class="section-link" href="#${esc(c.id)}">${esc(c.name)}</a><div>${highlight}${text ? `<p class="overview-text">${esc(text)}</p>` : ""}</div></li>`;
   }).join("");
   const schedule = edition.demo ? "Στιγμιότυπο για προεπισκόπηση" : "Νέες εκδόσεις στις 08:00 και στις 18:00, ώρα Ελλάδας";
   const method = {ai:"Συνόψεις με AI",mixed:"Μερική σύνθεση με AI",rss:"Σύντομα κείμενα από τις ροές"}[edition.summaryMode];
   const failed = edition.failed;
   const statuses = [schedule, method, failed ? `${failed} ${failed === 1 ? "ροή προσωρινά εκτός" : "ροές προσωρινά εκτός"}` : ""].filter(Boolean).join(" · ");
-  const overview = edition.overview ? `<p class="overview-text">${esc(edition.overview)}</p>` : "";
+  const overview = edition.overview && !paragraphs.size ? overviewText([edition.overview]) : "";
   return `<section class="overview" id="geniki" aria-labelledby="geniki-title"><h2 id="geniki-title">Γενική σύνοψη</h2><p class="edition-note">${statuses}</p>${overview}<ul class="digest">${rows}</ul>${additionalLinks(edition.links,"geniki")}</section>`;
 }
 
 function section(c,links){
   const highlights = c.digest ? c.digest.map(id => c.stories.find(s => s.id === id)).filter(Boolean) : c.stories.slice(0,3);
-  const rows = highlights.map(topic => `<li>${digestEntry(topic, Boolean(c.overview))}</li>`).join("");
-  const overview = c.overview ? `<p class="overview-text">${esc(c.overview)}</p>` : "";
+  const paragraphs = c.overviewParagraphs ?? (c.overview ? [c.overview] : []);
+  const rows = highlights.map(topic => `<li>${digestEntry(topic, paragraphs.length > 0)}</li>`).join("");
+  const overview = overviewText(paragraphs);
   const digest = rows ? `<div class="section-digest"><h3>Σύνοψη ενότητας</h3>${overview}<ul class="digest">${rows}</ul></div>` : '<p class="unavailable">Χωρίς νεότερο θέμα στην έκδοση.</p>';
-  return `<section class="sec" id="${esc(c.id)}"><h2>${esc(c.name)}</h2>${digest}<div class="grid">${c.stories.map(story).join("")}</div>${additionalLinks(links,c.id)}</section>`;
+  return `<section class="sec" id="${esc(c.id)}"><h2>${esc(c.name)}</h2>${digest}${additionalLinks(links,c.id,true)}<div class="grid">${c.stories.map(story).join("")}</div>${additionalLinks(links,c.id)}</section>`;
 }
 
 function anchorId(){
@@ -134,7 +146,7 @@ function anchorId(){
 }
 
 function markActiveSection(){
-  const current = document.getElementById(anchorId())?.closest("section")?.id ?? "geniki";
+  const current = document.getElementById(anchorId())?.closest("section")?.id;
   for (const link of document.querySelectorAll("#nav a")) {
     const active = link.getAttribute("href") === `#${current}`;
     link.classList.toggle("on", active);
@@ -147,7 +159,7 @@ function render(data){
   const updated = new Date(data.updated);
   $("#dateline").textContent = `${calendar.format(updated)} · ${data.demo ? "Δείγμα από τις" : "Έκδοση στις"} ${clock.format(updated)}`;
   const cats = data.categories.map(c => ({...c,stories:c.stories.map((s,i) => ({...s,id:s.id ?? `thema-${c.id}-${i}`}))}));
-  $("#nav").innerHTML = '<a href="#geniki">Γενική σύνοψη</a>' + cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
+  $("#nav").innerHTML = cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
   $("#main").innerHTML = generalDigest(cats,data) + cats.map(category => section(category,data.links)).join("");
   markActiveSection();
   document.getElementById(anchorId())?.scrollIntoView();

@@ -3,9 +3,8 @@ on:
   schedule:
     - cron: "0 8,18 * * *"
       timezone: Europe/Athens
-  push:
-    branches: [main]
-    paths: [.github/workflows/refresh.yml]
+    - cron: "17 8,18 * * *"
+      timezone: Europe/Athens
   workflow_dispatch:
 permissions: {}
 concurrency:
@@ -24,34 +23,82 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Generate the news edition
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          SYNOPSI_GEMINI_MODEL: ${{ vars.SYNOPSI_GEMINI_MODEL }}
-          SYNOPSI_GEMINI_THINKING: ${{ vars.SYNOPSI_GEMINI_THINKING }}
-          SYNOPSI_OPENAI_MODEL: ${{ vars.SYNOPSI_OPENAI_MODEL }}
-          SYNOPSI_RSS_PERMISSIONS: ${{ vars.SYNOPSI_RSS_PERMISSIONS }}
-        run: npm run build
-      - name: Publish the news data
+      - name: Check the published edition
+        id: edition
         shell: bash
         run: |
           data_ref=refs/heads/news-data
-          parent=()
+          previous=
           status=0
           git ls-remote --exit-code origin "$data_ref" >/dev/null || status=$?
           case "$status" in
             0)
               git fetch --no-tags --depth=1 origin "$data_ref"
               previous=$(git rev-parse FETCH_HEAD)
-              parent=(-p "$previous")
               ;;
             2) ;; # The first edition creates the data branch.
             *) exit "$status" ;;
           esac
+
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" && -n "$previous" ]] && git cat-file -e "${previous}:news.json"; then
+            git show "${previous}:news.json" | node scripts/edition-slot.mjs >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Generate the news edition
+        id: generate
+        if: steps.edition.outputs.needed == 'true'
+        shell: bash
+        env:
+          PREVIOUS_EDITION: ${{ steps.edition.outputs.previous }}
+          SYNOPSI_HISTORY_DIR: ${{ runner.temp }}/synopsi-editions
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SYNOPSI_GEMINI_MODEL: ${{ vars.SYNOPSI_GEMINI_MODEL }}
+          SYNOPSI_GEMINI_THINKING: ${{ vars.SYNOPSI_GEMINI_THINKING }}
+          SYNOPSI_OPENAI_MODEL: ${{ vars.SYNOPSI_OPENAI_MODEL }}
+          SYNOPSI_RSS_PERMISSIONS: ${{ vars.SYNOPSI_RSS_PERMISSIONS }}
+          SYNOPSI_SUBSCRIBE_URL: ${{ vars.SYNOPSI_SUBSCRIBE_URL || (vars.SYNOPSI_NEWSLETTER_ENABLED == 'true' && 'https://316383a5.sibforms.com/serve/MUIFACd25KEYgZ5bDTs-FWdDUm6yBiQRylWgnmRZX1DlXxy67MYMkt3L9VibvvgvyReBmIA4MwdEQpmcSzF_wzB3DcLmdLFAh9uPHqwWElwAlWr0c71IITljiwuWWR1zavSRXoqwk-wwJl_5bU2XLxxI_lc6xz61UUrp72m9KsZCw80s5l9E5VPV2oYGn5lfN6BS0gpH4mge7DPqpQ==') || '' }}
+        run: |
+          mkdir -p "$SYNOPSI_HISTORY_DIR"
+          if [[ -n "$PREVIOUS_EDITION" ]]; then
+            cutoff=$(node --input-type=module -e 'import { MAX_AGE_HOURS } from "./scripts/feeds.mjs"; console.log(new Date(Date.now() - MAX_AGE_HOURS * 3600000).toISOString())')
+            revisions=$PREVIOUS_EDITION
+            if [[ -n "$(git log -1 --since="$cutoff" --format=%H "$PREVIOUS_EDITION")" ]]; then
+              git fetch --no-tags --shallow-since="$cutoff" origin refs/heads/news-data
+              revisions=$(git log --since="$cutoff" --format=%H "$PREVIOUS_EDITION")
+            fi
+            while IFS= read -r revision; do
+              if git cat-file -e "${revision}:news.json"; then
+                git show "${revision}:news.json" > "$SYNOPSI_HISTORY_DIR/$revision.json"
+              fi
+            done <<< "$revisions"
+          fi
+          npm run build
+      - name: Publish the news data
+        id: publish
+        if: steps.generate.outputs.created == 'true'
+        shell: bash
+        env:
+          PREVIOUS_EDITION: ${{ steps.edition.outputs.previous }}
+        run: |
+          data_ref=refs/heads/news-data
+          parent=()
+          if [[ -n "$PREVIOUS_EDITION" ]]; then parent=(-p "$PREVIOUS_EDITION"); fi
 
           blob=$(git hash-object -w -- public/news.json)
           tree=$(printf '100644 blob %s\tnews.json\n' "$blob" | git mktree)
           commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit-tree "$tree" "${parent[@]}" -m "Publish news edition")
           git push origin "$commit:$data_ref"
+      - name: Send the newsletter
+        if: steps.publish.outcome == 'success' && vars.SYNOPSI_NEWSLETTER_ENABLED == 'true'
+        env:
+          SYNOPSI_NEWSLETTER_ENABLED: ${{ vars.SYNOPSI_NEWSLETTER_ENABLED }}
+          SYNOPSI_SITE_URL: ${{ vars.SYNOPSI_SITE_URL || 'https://greekbriefing.netlify.app/' }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL }}
+          BREVO_LIST_ID: ${{ vars.BREVO_LIST_ID || '3' }}
+          BREVO_WELCOME_TEMPLATE_ID: ${{ vars.BREVO_WELCOME_TEMPLATE_ID || '5' }}
+        run: node scripts/newsletter.mjs

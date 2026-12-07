@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { CATEGORIES, ITEMS_PER_CATEGORY } from './feeds.mjs';
+import { CATEGORIES, ITEMS_PER_CATEGORY, MAX_AGE_HOURS } from './feeds.mjs';
 
 const hour = 3_600_000;
 const stopWords = new Set(`αλλα απο ακομα ανα για δια δυο εαν ειναι εκει εναν επανω επειτα ετσι εχει εχουν εωσ ηδη ηταν ιδιο ιδια καθωσ κατα και καθε κοντα μαζι μεσα μετα μεχρι μια μπορει νεα νεο νεεσ ολα ολεσ οπου οπωσ οτι οταν πανω παρα περισσοτερα ποια ποιο ποιοι πολυ προσ πριν πρωτη πρωτο σημερα στον στην στο στη στισ στουσ του τησ των τον την τισ τουσ χθεσ χωρισ τωρα πωσ τι αναλυτικα βιντεο φωτο μεταδοση τελευταια ειδηση`.split(' '));
@@ -70,12 +70,16 @@ function similarity(left, right) {
   return 0;
 }
 
+function articleLinkKey(link) {
+  const url = new URL(link);
+  return `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+}
+
 function groupByTopic(items) {
   const seen = new Set();
   const groups = [];
   for (const article of [...items].sort((a, b) => b.time - a.time)) {
-    const url = new URL(article.source.url);
-    const linkKey = `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+    const linkKey = articleLinkKey(article.source.url);
     if (seen.has(linkKey)) continue;
     seen.add(linkKey);
     const candidate = { ...article, features: fingerprint(article) };
@@ -97,6 +101,25 @@ function groupByTopic(items) {
     else groups.push([candidate]);
   }
   return groups;
+}
+
+function publishedTopics(editions) {
+  const links = new Set();
+  const topics = [];
+  for (const edition of editions) {
+    if (edition.demo) continue;
+    for (const category of edition.categories ?? []) {
+      for (const story of category.stories) {
+        const [source] = story.sources ?? [];
+        for (const item of story.sources ?? []) links.add(articleLinkKey(item.url));
+        const time = Date.parse(story.published);
+        if (!source || !story.title || story.needsHeadline || !Number.isFinite(time)) continue;
+        const topic = { title: story.title, description: story.snippet ?? story.brief ?? '', category: category.id, time, source };
+        topics.push({ ...topic, features: fingerprint(topic) });
+      }
+    }
+  }
+  return { links, topics };
 }
 
 const segmenter = new Intl.Segmenter('el', { granularity: 'sentence' });
@@ -160,9 +183,14 @@ function summarizeTopic(group) {
   };
 }
 
-export function makeEdition(items, { now = Date.now(), failed = 0, feedCount = 0 } = {}) {
+export function makeEdition(items, { now = Date.now(), failed = 0, feedCount = 0, previousEditions = [] } = {}) {
   const evidence = new Map();
-  const allStories = groupByTopic(items).map(group => {
+  const { links, topics } = publishedTopics(previousEditions);
+  const recent = items.filter(article => article.time >= now - MAX_AGE_HOURS * hour);
+  const fresh = groupByTopic(recent).filter(group => !group.some(article =>
+    links.has(articleLinkKey(article.source.url)) || topics.some(topic => similarity(article, topic) >= .8),
+  ));
+  const allStories = fresh.map(group => {
     const story = summarizeTopic(group);
     const byPublisher = new Map();
     for (const article of group) {

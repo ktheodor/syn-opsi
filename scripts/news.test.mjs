@@ -2,12 +2,43 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { generalParagraphs, sectionParagraphs, topStories } from '../public/edition-copy.js';
 import { addAiSummaries } from './ai.mjs';
+import { canUseScheduledAi, needsScheduledEdition } from './edition-slot.mjs';
 import { CATEGORIES, FEEDS, sourceConfig } from './feeds.mjs';
+import { httpsUrl, sendNewsletter, syncWelcomeTemplate } from './newsletter.mjs';
 import { parseFeed } from './rss.mjs';
 import { makeEdition } from './stories.mjs';
 
 const now = Date.parse('2026-12-04T08:00:00Z');
+
+test('scheduled attempts publish at most one edition in each Athens slot', () => {
+  const needed = (updated, current) => needsScheduledEdition({ updated }, Date.parse(current));
+
+  assert.equal(needed(undefined, '2026-12-06T06:00:00Z'), true);
+  assert.equal(needed('2026-12-06T05:59:59Z', '2026-12-06T06:00:00Z'), true);
+  assert.equal(needed('2026-12-06T06:01:00Z', '2026-12-06T06:07:00Z'), false);
+  assert.equal(needed('2026-12-06T06:12:00Z', '2026-12-06T06:17:00Z'), false);
+  assert.equal(needed('2026-12-06T06:12:00Z', '2026-12-06T16:00:00Z'), true);
+  assert.equal(needed('2026-12-06T16:03:00Z', '2026-12-06T22:38:00Z'), false);
+  assert.equal(needed('2026-12-06T22:38:00Z', '2026-12-07T06:00:00Z'), true);
+  assert.equal(needed('2026-07-12T05:02:00Z', '2026-07-12T05:07:00Z'), false);
+  assert.equal(needed('2026-07-12T05:02:00Z', '2026-07-12T15:00:00Z'), true);
+});
+
+test('a late scheduled run can use AI until its Athens edition slot has been published', () => {
+  const allowed = (event, time, ...history) => canUseScheduledAi(
+    event, history.map(updated => ({ updated })), Date.parse(time),
+  );
+  assert.equal(allowed('schedule', '2026-12-06T06:17:00Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T15:19:00Z', '2026-12-05T22:36:00Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T15:19:00Z', '2026-12-06T06:12:00Z'), false);
+  assert.equal(allowed('schedule', '2026-12-06T22:38:00Z', '2026-12-06T15:19:00Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T22:38:00Z', '2026-12-06T16:02:00Z'), false);
+  assert.equal(allowed('schedule', '2026-12-07T06:17:00Z', '2026-12-06T22:38:00Z'), true);
+  assert.equal(allowed('workflow_dispatch', '2026-12-06T06:00:00Z'), false);
+});
+
 const deadlineTitles = [
   'Επίδομα παιδιού Α21: Κλείνει η πλατφόρμα αιτήσεων στις 18:00',
   'Α21: Τελευταία ημέρα για τις αιτήσεις του επιδόματος παιδιού',
@@ -23,6 +54,91 @@ function article(title, index, category = 'oikonomia') {
     source: { name: `Μέσο ${index + 1}`, url: `https://source-${index + 1}.example/article` },
   };
 }
+
+test('RSS articles expire after 14 hours', () => {
+  const item = (title, path, hoursAgo) => `<item><title>${title}</title><link>https://news.example/ellada/${path}</link><pubDate>${new Date(now - hoursAgo * 3_600_000).toUTCString()}</pubDate></item>`;
+  const xml = `<rss><channel>${item('Έκτακτη ανακοίνωση από την Περιφέρεια', 'new', 14)}${item('Παλιότερη ανακοίνωση από την Περιφέρεια', 'old', 15)}</channel></rss>`;
+  const stories = parseFeed(xml, { name: 'Περιφέρεια', url: 'https://news.example/rss' }, now);
+  assert.deepEqual(stories.map(story => story.title), ['Έκτακτη ανακοίνωση από την Περιφέρεια']);
+});
+
+test('recent editions filter repeated links and matching topics before preparing AI evidence', () => {
+  const hour = 3_600_000;
+  const first = { ...article(deadlineTitles[0], 0), time: now - 13 * hour };
+  const previouslyLinked = { ...article('Αλλαγές στις συνδέσεις του Προαστιακού', 2, 'ellada'), time: now - 3 * hour };
+  const previous = [
+    makeEdition([first], { now: now - 12 * hour }).edition,
+    makeEdition([previouslyLinked], { now: now - 2 * hour }).edition,
+  ];
+  const otherCoverage = article(deadlineTitles[1], 1);
+  const sameLink = { ...previouslyLinked, title: 'Νεότερη διατύπωση για τις ίδιες συνδέσεις', time: now - 60_000 };
+  const differentEvent = article('Ανοίγει η πλατφόρμα Α21 για νέες αιτήσεις', 3);
+  const old = { ...article('Ανακοινώθηκαν νέες ώρες λειτουργίας της αγοράς', 4), time: now - 15 * hour };
+  const { edition, evidence } = makeEdition([otherCoverage, sameLink, differentEvent, old], { now, previousEditions: previous });
+
+  assert.deepEqual(edition.categories.flatMap(category => category.stories.map(story => story.title)), [differentEvent.title]);
+  assert.deepEqual([...evidence.values()].flatMap(materials => materials.map(source => source.title)), [differentEvent.title]);
+});
+
+test('the newsletter uses only the configured subscriber list and includes a safe summary and opt-out link', async () => {
+  const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  edition.overviewParagraphs = [{ categoryId: 'oikonomia', text: 'Νέα ενημέρωση <δοκιμή> {{ μηνιαίο }}.' }];
+  const options = { apiKey: 'fixture', website: 'https://synopsi.example/', sender: 'news@synopsi.example', listId: '42' };
+  const requests = [];
+  const transport = async (url, request) => {
+    requests.push({ url, request });
+    return requests.length === 1 ? Response.json({ id: 7 }, { status: 201 }) : new Response(null, { status: 204 });
+  };
+  assert.equal(httpsUrl('javascript:alert(1)'), undefined);
+  assert.equal(httpsUrl('https://secret@example.org'), undefined);
+  await assert.rejects(sendNewsletter(edition, { ...options, listId: '', transport }), /BREVO_LIST_ID/);
+  assert.equal(requests.length, 0);
+
+  assert.equal(await sendNewsletter(edition, { ...options, transport }), 7);
+  assert.deepEqual(requests.map(({ url }) => url), [
+    'https://api.brevo.com/v3/emailCampaigns',
+    'https://api.brevo.com/v3/emailCampaigns/7/sendNow',
+  ]);
+  const payload = JSON.parse(requests[0].request.body);
+  assert.deepEqual(payload.recipients, { listIds: [42] });
+  assert.match(payload.subject, /^Η Σύνοψη/);
+  assert.match(payload.htmlContent, /href="https:\/\/synopsi\.example\/">Περισσότερα στη σελίδα/);
+  assert.match(payload.htmlContent, /&lt;δοκιμή&gt; &#123;&#123;/);
+  assert.match(payload.htmlContent, /href="{{ unsubscribe }}">Απεγγραφή/);
+  assert.equal(requests[0].request.headers['api-key'], 'fixture');
+});
+
+test('the newsletter can use the welcome template sender without a repository email setting', async () => {
+  const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  const requests = [];
+  const transport = async (url, request) => {
+    requests.push({ url, request });
+    if (request.method === 'GET') return Response.json({ sender: { id: '26', email: 'news@example.org' } });
+    if (url.endsWith('/emailCampaigns')) return Response.json({ id: 8 }, { status: 201 });
+    return new Response(null, { status: 204 });
+  };
+
+  assert.equal(await sendNewsletter(edition, {
+    apiKey: 'fixture', website: 'https://synopsi.example/', templateId: '5', listId: '3', transport,
+  }), 8);
+  assert.equal(requests[0].url, 'https://api.brevo.com/v3/smtp/templates/5');
+  assert.deepEqual(JSON.parse(requests[1].request.body).sender, { name: 'Η Σύνοψη', id: 26 });
+});
+
+test('the welcome template is synchronized with the current general summary and site link', async () => {
+  const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  edition.overviewParagraphs = [{ categoryId: 'oikonomia', text: 'Όσον αφορά την οικονομία, λήγει η προθεσμία.' }];
+  const transport = async (url, request) => {
+    assert.equal(url, 'https://api.brevo.com/v3/smtp/templates/19');
+    assert.equal(request.method, 'PUT');
+    const body = JSON.parse(request.body);
+    assert.match(body.subject, /Η εγγραφή σου επιβεβαιώθηκε/);
+    assert.match(body.htmlContent, /<strong>Όσον αφορά την οικονομία<\/strong>, λήγει η προθεσμία\./);
+    assert.match(body.htmlContent, /href="https:\/\/synopsi\.example\/">Περισσότερα στη σελίδα/);
+    return new Response(null, { status: 204 });
+  };
+  await syncWelcomeTemplate(edition, { apiKey: 'fixture', website: 'https://synopsi.example/', templateId: '19', transport });
+});
 
 test('one story keeps five distinct publishers and separates another event about the same allowance', () => {
   const items = deadlineTitles.map((title, index) => article(title, index));
@@ -369,7 +485,8 @@ test('Gemini: retries share the request pace and never exceed nine attempts per 
 
 test('the homepage shows one article and three headlines per category, with separate section and story routes', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+    .replace(/import[^\n]*edition-copy\.js";/, '');
   const categories = CATEGORIES.map(({ id, name }) => {
     const stories = Array.from({ length: 4 }, (_, index) => ({
       id: `thema-${id}-${index}`, title: `Είδηση ${index + 1} για ${name}`,
@@ -381,6 +498,7 @@ test('the homepage shows one article and three headlines per category, with sepa
   const edition = {
     updated: new Date(now).toISOString(),
     categories,
+    subscribeUrl: 'https://forms.example/synopsi',
     overviewParagraphs: [
       { categoryId: 'ellada', text: 'Η πρώτη παράγραφος γράφτηκε για την αρχική.' },
       { categoryId: 'politiki', text: 'Παράλληλα, την Παρασκευή συνεδριάζει η επιτροπή.' },
@@ -389,7 +507,7 @@ test('the homepage shows one article and three headlines per category, with sepa
       { categoryId: 'tech', text: 'Νέα Υόρκη και Βοστώνη φιλοξενούν το συνέδριο τεχνολογίας.' },
     ],
   };
-  const nodes = { '#main': {}, '#nav': {}, '#dateline': {}, '#page-title': { focus() {} } };
+  const nodes = { '#main': {}, '#nav': {}, '#dateline': {}, '#newsletter-signup': { hidden: true }, '#page-title': { focus() {} } };
   let scrolledStory;
   const story = { scrollIntoView: () => { scrolledStory = true; }, focus() {} };
   const document = {
@@ -399,9 +517,11 @@ test('the homepage shows one article and three headlines per category, with sepa
   const location = { hash: '' };
   const listeners = {};
   await runInNewContext(script, {
+    generalParagraphs, sectionParagraphs, topStories,
     document, location, window: { scrollTo() {} }, addEventListener: (event, fn) => { listeners[event] = fn; },
   });
   const home = nodes['#main'].innerHTML;
+  assert.deepEqual(nodes['#newsletter-signup'], { hidden: false, href: edition.subscribeUrl });
   const bulletin = home.match(/<article class="overview"[\s\S]*?<\/article>/)[0];
   assert.equal((bulletin.match(/class="overview-text"/g) ?? []).length, 9);
   assert.match(bulletin, /Η πρώτη παράγραφος γράφτηκε για την αρχική/);

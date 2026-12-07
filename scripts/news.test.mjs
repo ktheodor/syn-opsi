@@ -24,14 +24,16 @@ test('scheduled attempts publish at most one edition in each Athens slot', () =>
   assert.equal(needed('2026-07-12T05:02:00Z', '2026-07-12T15:00:00Z'), true);
 });
 
-test('only scheduled runs starting at 08:00 or 18:00 Athens time can use the AI', () => {
-  const allowed = (event, time) => canUseScheduledAi(event, Date.parse(time));
-  assert.equal(allowed('schedule', '2026-12-06T06:00:59Z'), true);
-  assert.equal(allowed('schedule', '2026-12-06T16:00:02Z'), true);
-  assert.equal(allowed('schedule', '2026-12-06T16:01:00Z'), false);
-  assert.equal(allowed('schedule', '2026-12-06T15:19:00Z'), false);
-  assert.equal(allowed('schedule', '2026-12-06T22:38:00Z'), false);
-  assert.equal(allowed('schedule', '2026-07-12T05:00:00Z'), true);
+test('a late scheduled run can use AI until its Athens edition slot has been published', () => {
+  const allowed = (event, time, ...history) => canUseScheduledAi(
+    event, history.map(updated => ({ updated })), Date.parse(time),
+  );
+  assert.equal(allowed('schedule', '2026-12-06T06:17:00Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T15:19:00Z', '2026-12-05T22:36:00Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T15:19:00Z', '2026-12-06T06:12:00Z'), false);
+  assert.equal(allowed('schedule', '2026-12-06T22:38:00Z', '2026-12-06T15:19:00Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T22:38:00Z', '2026-12-06T16:02:00Z'), false);
+  assert.equal(allowed('schedule', '2026-12-07T06:17:00Z', '2026-12-06T22:38:00Z'), true);
   assert.equal(allowed('workflow_dispatch', '2026-12-06T06:00:00Z'), false);
 });
 

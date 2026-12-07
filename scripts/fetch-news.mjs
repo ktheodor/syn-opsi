@@ -14,10 +14,13 @@ const readPrevious = async () => {
   const names = (await readdir(history)).filter(name => name.endsWith('.json'));
   return Promise.all(names.map(async name => JSON.parse(await readFile(join(history, name), 'utf8'))));
 };
-const [{ articles, failed, feedCount }, previousEditions] = await Promise.all([
-  collectArticles({ now, feeds }),
-  readPrevious(),
-]);
+const previousEditions = await readPrevious();
+const useAi = canUseScheduledAi(process.env.GITHUB_EVENT_NAME, previousEditions, now);
+if (process.env.GITHUB_EVENT_NAME === 'schedule' && !useAi) {
+  console.log('Έχει ήδη δημοσιευτεί έκδοση για τον τρέχοντα κύκλο.');
+  process.exit(0);
+}
+const { articles, failed, feedCount } = await collectArticles({ now, feeds });
 const { edition, evidence } = makeEdition(articles, { now, failed, feedCount, previousEditions });
 
 if (failed === feedCount) throw new Error('Οι ροές RSS είναι προσωρινά εκτός. Η προηγούμενη έκδοση διατηρείται.');
@@ -31,9 +34,7 @@ edition.links = links;
 const provider = process.env.GEMINI_API_KEY?.trim() ? 'gemini' : 'openai';
 await addAiSummaries(edition, evidence, {
   provider,
-  apiKey: canUseScheduledAi(process.env.GITHUB_EVENT_NAME, now)
-    ? (provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY)
-    : undefined,
+  apiKey: useAi ? (provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY) : undefined,
   model: provider === 'gemini' ? process.env.SYNOPSI_GEMINI_MODEL : process.env.SYNOPSI_OPENAI_MODEL,
   thinkingLevel: process.env.SYNOPSI_GEMINI_THINKING?.trim().toLowerCase() || undefined,
 });

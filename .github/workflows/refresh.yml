@@ -93,11 +93,12 @@ jobs:
             commit-tree "$tree" "${parent[@]}" -m "Publish news edition")
           git push origin "$commit:$data_ref"
       - name: Send the newsletter
-        if: github.event_name == 'schedule' && steps.publish.outcome == 'success' && vars.SYNOPSI_NEWSLETTER_ENABLED == 'true'
+        if: steps.publish.outcome == 'success' && vars.SYNOPSI_NEWSLETTER_ENABLED == 'true'
         env:
           SYNOPSI_NEWSLETTER_ENABLED: ${{ vars.SYNOPSI_NEWSLETTER_ENABLED }}
           SYNOPSI_SITE_URL: ${{ vars.SYNOPSI_SITE_URL }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL }}
           BREVO_LIST_ID: ${{ vars.BREVO_LIST_ID }}
+          BREVO_WELCOME_TEMPLATE_ID: ${{ vars.BREVO_WELCOME_TEMPLATE_ID }}
         run: node scripts/newsletter.mjs

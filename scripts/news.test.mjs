@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { generalParagraphs, sectionParagraphs, topStories } from '../public/edition-copy.js';
 import { addAiSummaries } from './ai.mjs';
 import { canUseScheduledAi, needsScheduledEdition } from './edition-slot.mjs';
 import { CATEGORIES, FEEDS, sourceConfig } from './feeds.mjs';
-import { httpsUrl, sendNewsletter } from './newsletter.mjs';
+import { httpsUrl, sendNewsletter, syncWelcomeTemplate } from './newsletter.mjs';
 import { parseFeed } from './rss.mjs';
 import { makeEdition } from './stories.mjs';
 
@@ -101,10 +102,25 @@ test('the newsletter uses only the configured subscriber list and includes a saf
   const payload = JSON.parse(requests[0].request.body);
   assert.deepEqual(payload.recipients, { listIds: [42] });
   assert.match(payload.subject, /^Η Σύνοψη/);
-  assert.match(payload.htmlContent, /https:\/\/synopsi\.example\/#oikonomia/);
+  assert.match(payload.htmlContent, /href="https:\/\/synopsi\.example\/">Όλη η έκδοση/);
   assert.match(payload.htmlContent, /&lt;δοκιμή&gt; &#123;&#123;/);
   assert.match(payload.htmlContent, /href="{{ unsubscribe }}">Απεγγραφή/);
   assert.equal(requests[0].request.headers['api-key'], 'fixture');
+});
+
+test('the welcome template is synchronized with the current general summary and site link', async () => {
+  const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  edition.overviewParagraphs = [{ categoryId: 'oikonomia', text: 'Όσον αφορά την οικονομία, λήγει η προθεσμία.' }];
+  const transport = async (url, request) => {
+    assert.equal(url, 'https://api.brevo.com/v3/smtp/templates/19');
+    assert.equal(request.method, 'PUT');
+    const body = JSON.parse(request.body);
+    assert.match(body.subject, /Η εγγραφή σου επιβεβαιώθηκε/);
+    assert.match(body.htmlContent, /<strong>Όσον αφορά την οικονομία<\/strong>, λήγει η προθεσμία\./);
+    assert.match(body.htmlContent, /href="https:\/\/synopsi\.example\/">Όλη η έκδοση/);
+    return new Response(null, { status: 204 });
+  };
+  await syncWelcomeTemplate(edition, { apiKey: 'fixture', website: 'https://synopsi.example/', templateId: '19', transport });
 });
 
 test('one story keeps five distinct publishers and separates another event about the same allowance', () => {
@@ -452,7 +468,8 @@ test('Gemini: retries share the request pace and never exceed nine attempts per 
 
 test('the homepage shows one article and three headlines per category, with separate section and story routes', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
+    .replace(/import[^\n]*edition-copy\.js";/, '');
   const categories = CATEGORIES.map(({ id, name }) => {
     const stories = Array.from({ length: 4 }, (_, index) => ({
       id: `thema-${id}-${index}`, title: `Είδηση ${index + 1} για ${name}`,
@@ -483,6 +500,7 @@ test('the homepage shows one article and three headlines per category, with sepa
   const location = { hash: '' };
   const listeners = {};
   await runInNewContext(script, {
+    generalParagraphs, sectionParagraphs, topStories,
     document, location, window: { scrollTo() {} }, addEventListener: (event, fn) => { listeners[event] = fn; },
   });
   const home = nodes['#main'].innerHTML;

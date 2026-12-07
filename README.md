@@ -24,6 +24,22 @@
 
 [Προγραμματισμός GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule)
 
+## Newsletter
+
+Το Brevo φιλοξενεί τη φόρμα και διατηρεί τη λίστα των συνδρομητών. Κάθε νέα αυτόματη έκδοση μπορεί να στείλει ένα email με τις σημαντικότερες ειδήσεις, συνδέσμους ανά ενότητα και σύνδεσμο απεγγραφής. Το email δημιουργείται από την ήδη δημοσιευμένη έκδοση.
+
+1. Στο Brevo δημιούργησε λίστα «Η Σύνοψη» και φόρμα εγγραφής από **Marketing → Forms**. Σύνδεσε τη φόρμα με τη λίστα και επέλεξε **Double confirmation email**. Στο τέλος αντέγραψε τον σύνδεσμο της φόρμας από το **Share**. [Φόρμα εγγραφής Brevo](https://help.brevo.com/hc/en-us/articles/208771869-Create-a-sign-up-form-in-Brevo)
+2. Πρόσθεσε και επαλήθευσε τον αποστολέα στο Brevo. Αποθήκευσε το κλειδί του Brevo στα **GitHub Actions secrets** ως `BREVO_API_KEY`. [Αποστολείς Brevo](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email)
+3. Στο GitHub, στην καρτέλα **Settings → Secrets and variables → Actions → Variables**, πρόσθεσε τις παρακάτω τιμές. Μόλις θέλεις να ξεκινήσουν οι αποστολές στους εγγεγραμμένους, όρισε το `SYNOPSI_NEWSLETTER_ENABLED` σε `true`.
+
+| Μεταβλητή | Τιμή |
+| --- | --- |
+| `SYNOPSI_SUBSCRIBE_URL` | Ο δημόσιος σύνδεσμος της φόρμας. Με την επόμενη έκδοση εμφανίζεται το κουμπί εγγραφής στη σελίδα. |
+| `SYNOPSI_SITE_URL` | Η δημόσια διεύθυνση HTTPS της ιστοσελίδας. |
+| `BREVO_LIST_ID` | Ο αριθμός της λίστας «Η Σύνοψη» στο Brevo. |
+| `BREVO_SENDER_EMAIL` | Η επαληθευμένη διεύθυνση αποστολέα. |
+| `SYNOPSI_NEWSLETTER_ENABLED` | `true` για αποστολή μετά από νέα αυτόματη δημοσίευση. |
+
 ## Alfavita, Gazzetta και News.gr
 
 Στη δημόσια έκδοση εμφανίζονται ως απευθείας σύνδεσμοι με βάση τους όρους διάθεσης των RSS τους. Με τη σχετική άδεια χρήσης από το αντίστοιχο μέσο, δήλωσε στη μεταβλητή `SYNOPSI_RSS_PERMISSIONS` μόνο τους κωδικούς των ροών που μπορείς να ενσωματώσεις, χωρισμένους με κόμμα. Οι κωδικοί είναι `alfavita`, `gazzetta` και `newsgr`.

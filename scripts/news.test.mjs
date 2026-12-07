@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { addAiSummaries } from './ai.mjs';
 import { canUseScheduledAi, needsScheduledEdition } from './edition-slot.mjs';
 import { CATEGORIES, FEEDS, sourceConfig } from './feeds.mjs';
+import { httpsUrl, sendNewsletter } from './newsletter.mjs';
 import { parseFeed } from './rss.mjs';
 import { makeEdition } from './stories.mjs';
 
@@ -76,6 +77,34 @@ test('recent editions filter repeated links and matching topics before preparing
 
   assert.deepEqual(edition.categories.flatMap(category => category.stories.map(story => story.title)), [differentEvent.title]);
   assert.deepEqual([...evidence.values()].flatMap(materials => materials.map(source => source.title)), [differentEvent.title]);
+});
+
+test('the newsletter uses only the configured subscriber list and includes a safe summary and opt-out link', async () => {
+  const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  edition.overviewParagraphs = [{ categoryId: 'oikonomia', text: 'Νέα ενημέρωση <δοκιμή> {{ μηνιαίο }}.' }];
+  const options = { apiKey: 'fixture', website: 'https://synopsi.example/', sender: 'news@synopsi.example', listId: '42' };
+  const requests = [];
+  const transport = async (url, request) => {
+    requests.push({ url, request });
+    return requests.length === 1 ? Response.json({ id: 7 }, { status: 201 }) : new Response(null, { status: 204 });
+  };
+  assert.equal(httpsUrl('javascript:alert(1)'), undefined);
+  assert.equal(httpsUrl('https://secret@example.org'), undefined);
+  await assert.rejects(sendNewsletter(edition, { ...options, listId: '', transport }), /BREVO_LIST_ID/);
+  assert.equal(requests.length, 0);
+
+  assert.equal(await sendNewsletter(edition, { ...options, transport }), 7);
+  assert.deepEqual(requests.map(({ url }) => url), [
+    'https://api.brevo.com/v3/emailCampaigns',
+    'https://api.brevo.com/v3/emailCampaigns/7/sendNow',
+  ]);
+  const payload = JSON.parse(requests[0].request.body);
+  assert.deepEqual(payload.recipients, { listIds: [42] });
+  assert.match(payload.subject, /^Η Σύνοψη/);
+  assert.match(payload.htmlContent, /https:\/\/synopsi\.example\/#oikonomia/);
+  assert.match(payload.htmlContent, /&lt;δοκιμή&gt; &#123;&#123;/);
+  assert.match(payload.htmlContent, /href="{{ unsubscribe }}">Απεγγραφή/);
+  assert.equal(requests[0].request.headers['api-key'], 'fixture');
 });
 
 test('one story keeps five distinct publishers and separates another event about the same allowance', () => {
@@ -435,6 +464,7 @@ test('the homepage shows one article and three headlines per category, with sepa
   const edition = {
     updated: new Date(now).toISOString(),
     categories,
+    subscribeUrl: 'https://forms.example/synopsi',
     overviewParagraphs: [
       { categoryId: 'ellada', text: 'Η πρώτη παράγραφος γράφτηκε για την αρχική.' },
       { categoryId: 'politiki', text: 'Παράλληλα, την Παρασκευή συνεδριάζει η επιτροπή.' },
@@ -443,7 +473,7 @@ test('the homepage shows one article and three headlines per category, with sepa
       { categoryId: 'tech', text: 'Νέα Υόρκη και Βοστώνη φιλοξενούν το συνέδριο τεχνολογίας.' },
     ],
   };
-  const nodes = { '#main': {}, '#nav': {}, '#dateline': {}, '#page-title': { focus() {} } };
+  const nodes = { '#main': {}, '#nav': {}, '#dateline': {}, '#newsletter-signup': { hidden: true }, '#page-title': { focus() {} } };
   let scrolledStory;
   const story = { scrollIntoView: () => { scrolledStory = true; }, focus() {} };
   const document = {
@@ -456,6 +486,7 @@ test('the homepage shows one article and three headlines per category, with sepa
     document, location, window: { scrollTo() {} }, addEventListener: (event, fn) => { listeners[event] = fn; },
   });
   const home = nodes['#main'].innerHTML;
+  assert.deepEqual(nodes['#newsletter-signup'], { hidden: false, href: edition.subscribeUrl });
   const bulletin = home.match(/<article class="overview"[\s\S]*?<\/article>/)[0];
   assert.equal((bulletin.match(/class="overview-text"/g) ?? []).length, 9);
   assert.match(bulletin, /Η πρώτη παράγραφος γράφτηκε για την αρχική/);

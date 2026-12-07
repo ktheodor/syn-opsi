@@ -28,6 +28,9 @@ header.top{border-bottom:3px double var(--ink);padding:22px 0 14px;text-align:ce
 .brand{font:700 clamp(2rem,5vw,3.2rem)/1.05 var(--serif);margin:0;letter-spacing:-.01em}
 .brand a{text-decoration:none}
 .dateline{color:var(--muted);font-size:.9rem;margin-top:6px}
+.newsletter-signup{margin-top:12px;padding:5px 12px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-size:.875rem;font-weight:600;text-decoration:none}
+.newsletter-signup:not([hidden]){display:inline-block}
+.newsletter-signup:hover{background:var(--accent);color:var(--accent-ink)}
 nav.sections{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--rule)}
 nav.sections .wrap{display:flex;gap:6px;overflow-x:auto;padding-top:8px;padding-bottom:8px;scrollbar-width:thin}
 nav.sections a{white-space:nowrap;text-decoration:none;padding:6px 14px;border-radius:999px;font-weight:500;font-size:.95rem}
@@ -76,6 +79,7 @@ footer{border-top:1px solid var(--rule);padding:20px 0 40px;color:var(--muted);f
 <header class="top"><div class="wrap">
   <h1 class="brand"><a href="#geniki">Η Σύνοψη</a></h1>
   <div class="dateline" id="dateline" role="status">Φόρτωση…</div>
+  <a class="newsletter-signup" id="newsletter-signup" hidden>Εγγραφή στο newsletter</a>
 </div></header>
 <nav class="sections" aria-label="Τομείς"><div class="wrap" id="nav"></div></nav>
 <main class="wrap" id="main"><div class="empty">Φόρτωση ειδήσεων…</div></main>
@@ -208,6 +212,12 @@ function markActiveSection(current){
 function render(data){
   const updated = new Date(data.updated);
   $("#dateline").textContent = `${calendar.format(updated)} · ${data.demo ? "Δείγμα από τις" : "Έκδοση στις"} ${clock.format(updated)}`;
+  const subscribe = safeUrl(data.subscribeUrl);
+  if (/^https:\/\//i.test(subscribe)) {
+    const signup = $("#newsletter-signup");
+    signup.href = subscribe;
+    signup.hidden = false;
+  }
   const cats = data.categories.map(c => ({...c,stories:c.stories.map((s,i) => ({...s,id:s.id ?? `thema-${c.id}-${i}`}))}));
   $("#nav").innerHTML = cats.map(c => `<a href="#${esc(c.id)}">${esc(c.name)}</a>`).join("");
   const homeTitle = document.title;

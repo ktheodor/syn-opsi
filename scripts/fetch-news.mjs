@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { addAiSummaries } from './ai.mjs';
 import { canUseScheduledAi } from './edition-slot.mjs';
 import { sourceConfig } from './feeds.mjs';
+import { httpsUrl } from './newsletter.mjs';
 import { collectArticles } from './rss.mjs';
 import { makeEdition } from './stories.mjs';
 
@@ -30,6 +31,8 @@ if (!edition.digest.length) {
 }
 
 edition.links = links;
+const subscribeUrl = httpsUrl(process.env.SYNOPSI_SUBSCRIBE_URL);
+if (subscribeUrl) edition.subscribeUrl = subscribeUrl;
 // Προτεραιότητα στο Gemini (διαθέτει δωρεάν επίπεδο)· αλλιώς OpenAI· αλλιώς μόνο αποσπάσματα RSS.
 const provider = process.env.GEMINI_API_KEY?.trim() ? 'gemini' : 'openai';
 await addAiSummaries(edition, evidence, {

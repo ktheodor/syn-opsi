@@ -59,6 +59,7 @@ jobs:
           SYNOPSI_GEMINI_THINKING: ${{ vars.SYNOPSI_GEMINI_THINKING }}
           SYNOPSI_OPENAI_MODEL: ${{ vars.SYNOPSI_OPENAI_MODEL }}
           SYNOPSI_RSS_PERMISSIONS: ${{ vars.SYNOPSI_RSS_PERMISSIONS }}
+          SYNOPSI_SUBSCRIBE_URL: ${{ vars.SYNOPSI_SUBSCRIBE_URL }}
         run: |
           mkdir -p "$SYNOPSI_HISTORY_DIR"
           if [[ -n "$PREVIOUS_EDITION" ]]; then
@@ -76,6 +77,7 @@ jobs:
           fi
           npm run build
       - name: Publish the news data
+        id: publish
         if: steps.generate.outputs.created == 'true'
         shell: bash
         env:
@@ -90,3 +92,12 @@ jobs:
           commit=$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit-tree "$tree" "${parent[@]}" -m "Publish news edition")
           git push origin "$commit:$data_ref"
+      - name: Send the newsletter
+        if: github.event_name == 'schedule' && steps.publish.outcome == 'success' && vars.SYNOPSI_NEWSLETTER_ENABLED == 'true'
+        env:
+          SYNOPSI_NEWSLETTER_ENABLED: ${{ vars.SYNOPSI_NEWSLETTER_ENABLED }}
+          SYNOPSI_SITE_URL: ${{ vars.SYNOPSI_SITE_URL }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL }}
+          BREVO_LIST_ID: ${{ vars.BREVO_LIST_ID }}
+        run: node scripts/newsletter.mjs

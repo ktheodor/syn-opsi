@@ -68,5 +68,5 @@ export function sourceConfig(allowed = '') {
   return { feeds: [...FEEDS, ...privateFeeds], links: [...links, ...cityLinks] };
 }
 
-export const MAX_AGE_HOURS = 36;
+export const MAX_AGE_HOURS = 14;
 export const ITEMS_PER_CATEGORY = 12;

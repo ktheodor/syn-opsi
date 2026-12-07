@@ -3,11 +3,38 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { addAiSummaries } from './ai.mjs';
+import { canUseScheduledAi, needsScheduledEdition } from './edition-slot.mjs';
 import { CATEGORIES, FEEDS, sourceConfig } from './feeds.mjs';
 import { parseFeed } from './rss.mjs';
 import { makeEdition } from './stories.mjs';
 
 const now = Date.parse('2026-12-04T08:00:00Z');
+
+test('scheduled attempts publish at most one edition in each Athens slot', () => {
+  const needed = (updated, current) => needsScheduledEdition({ updated }, Date.parse(current));
+
+  assert.equal(needed(undefined, '2026-12-06T06:00:00Z'), true);
+  assert.equal(needed('2026-12-06T05:59:59Z', '2026-12-06T06:00:00Z'), true);
+  assert.equal(needed('2026-12-06T06:01:00Z', '2026-12-06T06:07:00Z'), false);
+  assert.equal(needed('2026-12-06T06:12:00Z', '2026-12-06T06:17:00Z'), false);
+  assert.equal(needed('2026-12-06T06:12:00Z', '2026-12-06T16:00:00Z'), true);
+  assert.equal(needed('2026-12-06T16:03:00Z', '2026-12-06T22:38:00Z'), false);
+  assert.equal(needed('2026-12-06T22:38:00Z', '2026-12-07T06:00:00Z'), true);
+  assert.equal(needed('2026-07-12T05:02:00Z', '2026-07-12T05:07:00Z'), false);
+  assert.equal(needed('2026-07-12T05:02:00Z', '2026-07-12T15:00:00Z'), true);
+});
+
+test('only scheduled runs starting at 08:00 or 18:00 Athens time can use the AI', () => {
+  const allowed = (event, time) => canUseScheduledAi(event, Date.parse(time));
+  assert.equal(allowed('schedule', '2026-12-06T06:00:59Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T16:00:02Z'), true);
+  assert.equal(allowed('schedule', '2026-12-06T16:01:00Z'), false);
+  assert.equal(allowed('schedule', '2026-12-06T15:19:00Z'), false);
+  assert.equal(allowed('schedule', '2026-12-06T22:38:00Z'), false);
+  assert.equal(allowed('schedule', '2026-07-12T05:00:00Z'), true);
+  assert.equal(allowed('workflow_dispatch', '2026-12-06T06:00:00Z'), false);
+});
+
 const deadlineTitles = [
   'Επίδομα παιδιού Α21: Κλείνει η πλατφόρμα αιτήσεων στις 18:00',
   'Α21: Τελευταία ημέρα για τις αιτήσεις του επιδόματος παιδιού',
@@ -23,6 +50,31 @@ function article(title, index, category = 'oikonomia') {
     source: { name: `Μέσο ${index + 1}`, url: `https://source-${index + 1}.example/article` },
   };
 }
+
+test('RSS articles expire after 14 hours', () => {
+  const item = (title, path, hoursAgo) => `<item><title>${title}</title><link>https://news.example/ellada/${path}</link><pubDate>${new Date(now - hoursAgo * 3_600_000).toUTCString()}</pubDate></item>`;
+  const xml = `<rss><channel>${item('Έκτακτη ανακοίνωση από την Περιφέρεια', 'new', 14)}${item('Παλιότερη ανακοίνωση από την Περιφέρεια', 'old', 15)}</channel></rss>`;
+  const stories = parseFeed(xml, { name: 'Περιφέρεια', url: 'https://news.example/rss' }, now);
+  assert.deepEqual(stories.map(story => story.title), ['Έκτακτη ανακοίνωση από την Περιφέρεια']);
+});
+
+test('recent editions filter repeated links and matching topics before preparing AI evidence', () => {
+  const hour = 3_600_000;
+  const first = { ...article(deadlineTitles[0], 0), time: now - 13 * hour };
+  const previouslyLinked = { ...article('Αλλαγές στις συνδέσεις του Προαστιακού', 2, 'ellada'), time: now - 3 * hour };
+  const previous = [
+    makeEdition([first], { now: now - 12 * hour }).edition,
+    makeEdition([previouslyLinked], { now: now - 2 * hour }).edition,
+  ];
+  const otherCoverage = article(deadlineTitles[1], 1);
+  const sameLink = { ...previouslyLinked, title: 'Νεότερη διατύπωση για τις ίδιες συνδέσεις', time: now - 60_000 };
+  const differentEvent = article('Ανοίγει η πλατφόρμα Α21 για νέες αιτήσεις', 3);
+  const old = { ...article('Ανακοινώθηκαν νέες ώρες λειτουργίας της αγοράς', 4), time: now - 15 * hour };
+  const { edition, evidence } = makeEdition([otherCoverage, sameLink, differentEvent, old], { now, previousEditions: previous });
+
+  assert.deepEqual(edition.categories.flatMap(category => category.stories.map(story => story.title)), [differentEvent.title]);
+  assert.deepEqual([...evidence.values()].flatMap(materials => materials.map(source => source.title)), [differentEvent.title]);
+});
 
 test('one story keeps five distinct publishers and separates another event about the same allowance', () => {
   const items = deadlineTitles.map((title, index) => article(title, index));

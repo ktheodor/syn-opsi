@@ -64,16 +64,34 @@ export async function syncWelcomeTemplate(edition, { apiKey, website, templateId
   if (!updated.ok) throw new Error(`Brevo welcome template ${id} could not be updated (HTTP ${updated.status}).`);
 }
 
-export async function sendNewsletter(edition, { apiKey, website, sender, listId, transport = fetch }) {
+export async function sendNewsletter(edition, { apiKey, website, sender, listId, templateId, transport = fetch }) {
   const recipients = Number(listId);
-  if (!apiKey?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender ?? '')
-      || !Number.isSafeInteger(recipients) || recipients < 1) {
-    throw new Error('Configure BREVO_API_KEY, BREVO_SENDER_EMAIL and BREVO_LIST_ID before enabling auto-send.');
+  if (!apiKey?.trim() || !Number.isSafeInteger(recipients) || recipients < 1) {
+    throw new Error('Configure BREVO_API_KEY and BREVO_LIST_ID before enabling auto-send.');
   }
   const { subject, htmlContent } = renderNewsletter(edition, website);
+  let senderDetails = { name: 'Η Σύνοψη', email: sender?.trim() };
+  if (!senderDetails.email) {
+    const id = Number(templateId);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      throw new Error('Configure BREVO_WELCOME_TEMPLATE_ID or BREVO_SENDER_EMAIL to select a sender.');
+    }
+    const template = await brevoRequest(transport, apiKey, 'GET', `/smtp/templates/${id}`);
+    if (!template.ok) throw new Error(`Brevo welcome template ${id} could not be read (HTTP ${template.status}).`);
+    const { sender: templateSender } = await template.json();
+    const senderId = Number(templateSender?.id);
+    if (Number.isSafeInteger(senderId) && senderId > 0) {
+      senderDetails = { name: senderDetails.name, id: senderId };
+    } else {
+      senderDetails.email = templateSender?.email;
+    }
+  }
+  if (!senderDetails.id && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(senderDetails.email ?? '')) {
+    throw new Error('Configure a verified Brevo sender on the welcome template or via BREVO_SENDER_EMAIL.');
+  }
   const draft = await brevoRequest(transport, apiKey, 'POST', '/emailCampaigns', {
     name: `Synopsi ${edition.updated}`,
-    sender: { name: 'Η Σύνοψη', email: sender },
+    sender: senderDetails,
     recipients: { listIds: [recipients] },
     subject,
     htmlContent,

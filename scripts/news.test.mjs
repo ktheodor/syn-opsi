@@ -108,6 +108,23 @@ test('the newsletter uses only the configured subscriber list and includes a saf
   assert.equal(requests[0].request.headers['api-key'], 'fixture');
 });
 
+test('the newsletter can use the welcome template sender without a repository email setting', async () => {
+  const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  const requests = [];
+  const transport = async (url, request) => {
+    requests.push({ url, request });
+    if (request.method === 'GET') return Response.json({ sender: { id: '26', email: 'news@example.org' } });
+    if (url.endsWith('/emailCampaigns')) return Response.json({ id: 8 }, { status: 201 });
+    return new Response(null, { status: 204 });
+  };
+
+  assert.equal(await sendNewsletter(edition, {
+    apiKey: 'fixture', website: 'https://synopsi.example/', templateId: '5', listId: '3', transport,
+  }), 8);
+  assert.equal(requests[0].url, 'https://api.brevo.com/v3/smtp/templates/5');
+  assert.deepEqual(JSON.parse(requests[1].request.body).sender, { name: 'Η Σύνοψη', id: 26 });
+});
+
 test('the welcome template is synchronized with the current general summary and site link', async () => {
   const { edition } = makeEdition([article(deadlineTitles[0], 0)], { now });
   edition.overviewParagraphs = [{ categoryId: 'oikonomia', text: 'Όσον αφορά την οικονομία, λήγει η προθεσμία.' }];

@@ -35,7 +35,7 @@ export function renderNewsletter(edition, website) {
     <p style="margin:0 0 20px;color:#4a5861">${escape(date)}</p>
     <h2 style="font-family:Georgia,serif;margin:0 0 12px">Γενική σύνοψη</h2>
     ${summary}
-    <p><a style="display:inline-block;background:#124f80;color:#fff;text-decoration:none;padding:10px 16px;border-radius:4px" href="${escape(site)}">Όλη η έκδοση</a></p>
+    <p><a style="display:inline-block;background:#124f80;color:#fff;text-decoration:none;padding:10px 16px;border-radius:4px" href="${escape(site)}">Περισσότερα στη σελίδα</a></p>
     <p style="margin:24px 0 0;border-top:1px solid #d5dadf;padding-top:12px;font-size:14px"><a style="color:#124f80" href="{{ unsubscribe }}">Απεγγραφή</a></p>
   </div>
 </body></html>`;

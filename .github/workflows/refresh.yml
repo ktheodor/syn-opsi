@@ -59,7 +59,7 @@ jobs:
           SYNOPSI_GEMINI_THINKING: ${{ vars.SYNOPSI_GEMINI_THINKING }}
           SYNOPSI_OPENAI_MODEL: ${{ vars.SYNOPSI_OPENAI_MODEL }}
           SYNOPSI_RSS_PERMISSIONS: ${{ vars.SYNOPSI_RSS_PERMISSIONS }}
-          SYNOPSI_SUBSCRIBE_URL: ${{ vars.SYNOPSI_SUBSCRIBE_URL }}
+          SYNOPSI_SUBSCRIBE_URL: ${{ vars.SYNOPSI_SUBSCRIBE_URL || (vars.SYNOPSI_NEWSLETTER_ENABLED == 'true' && 'https://316383a5.sibforms.com/serve/MUIFACd25KEYgZ5bDTs-FWdDUm6yBiQRylWgnmRZX1DlXxy67MYMkt3L9VibvvgvyReBmIA4MwdEQpmcSzF_wzB3DcLmdLFAh9uPHqwWElwAlWr0c71IITljiwuWWR1zavSRXoqwk-wwJl_5bU2XLxxI_lc6xz61UUrp72m9KsZCw80s5l9E5VPV2oYGn5lfN6BS0gpH4mge7DPqpQ==') || '' }}
         run: |
           mkdir -p "$SYNOPSI_HISTORY_DIR"
           if [[ -n "$PREVIOUS_EDITION" ]]; then
@@ -96,9 +96,9 @@ jobs:
         if: steps.publish.outcome == 'success' && vars.SYNOPSI_NEWSLETTER_ENABLED == 'true'
         env:
           SYNOPSI_NEWSLETTER_ENABLED: ${{ vars.SYNOPSI_NEWSLETTER_ENABLED }}
-          SYNOPSI_SITE_URL: ${{ vars.SYNOPSI_SITE_URL }}
+          SYNOPSI_SITE_URL: ${{ vars.SYNOPSI_SITE_URL || 'https://greekbriefing.netlify.app/' }}
           BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
           BREVO_SENDER_EMAIL: ${{ vars.BREVO_SENDER_EMAIL }}
-          BREVO_LIST_ID: ${{ vars.BREVO_LIST_ID }}
-          BREVO_WELCOME_TEMPLATE_ID: ${{ vars.BREVO_WELCOME_TEMPLATE_ID }}
+          BREVO_LIST_ID: ${{ vars.BREVO_LIST_ID || '3' }}
+          BREVO_WELCOME_TEMPLATE_ID: ${{ vars.BREVO_WELCOME_TEMPLATE_ID || '5' }}
         run: node scripts/newsletter.mjs

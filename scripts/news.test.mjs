@@ -102,7 +102,7 @@ test('the newsletter uses only the configured subscriber list and includes a saf
   const payload = JSON.parse(requests[0].request.body);
   assert.deepEqual(payload.recipients, { listIds: [42] });
   assert.match(payload.subject, /^Η Σύνοψη/);
-  assert.match(payload.htmlContent, /href="https:\/\/synopsi\.example\/">Όλη η έκδοση/);
+  assert.match(payload.htmlContent, /href="https:\/\/synopsi\.example\/">Περισσότερα στη σελίδα/);
   assert.match(payload.htmlContent, /&lt;δοκιμή&gt; &#123;&#123;/);
   assert.match(payload.htmlContent, /href="{{ unsubscribe }}">Απεγγραφή/);
   assert.equal(requests[0].request.headers['api-key'], 'fixture');
@@ -117,7 +117,7 @@ test('the welcome template is synchronized with the current general summary and 
     const body = JSON.parse(request.body);
     assert.match(body.subject, /Η εγγραφή σου επιβεβαιώθηκε/);
     assert.match(body.htmlContent, /<strong>Όσον αφορά την οικονομία<\/strong>, λήγει η προθεσμία\./);
-    assert.match(body.htmlContent, /href="https:\/\/synopsi\.example\/">Όλη η έκδοση/);
+    assert.match(body.htmlContent, /href="https:\/\/synopsi\.example\/">Περισσότερα στη σελίδα/);
     return new Response(null, { status: 204 });
   };
   await syncWelcomeTemplate(edition, { apiKey: 'fixture', website: 'https://synopsi.example/', templateId: '19', transport });

@@ -32,6 +32,8 @@
 2. Πρόσθεσε και επαλήθευσε τον αποστολέα στο Brevo. Αποθήκευσε το κλειδί του Brevo στα **GitHub Actions secrets** ως `BREVO_API_KEY`. [Αποστολείς Brevo](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email)
 3. Στο GitHub, στην καρτέλα **Settings → Secrets and variables → Actions → Variables**, πρόσθεσε τις παρακάτω τιμές. Μόλις θέλεις να ξεκινήσουν οι αποστολές στους εγγεγραμμένους, όρισε το `SYNOPSI_NEWSLETTER_ENABLED` σε `true`.
 
+Για τη «Σύνοψη», ο κώδικας έχει ήδη τη δημόσια διεύθυνση, τη φόρμα Brevo, τη λίστα 3 και το πρότυπο καλωσορίσματος 5. Οι αντίστοιχες μεταβλητές χρησιμεύουν για αλλαγές σε μελλοντική μεταφορά. Για τη συνήθη ενεργοποίηση χρειάζονται το secret `BREVO_API_KEY`, η μεταβλητή `BREVO_SENDER_EMAIL` και ο διακόπτης `SYNOPSI_NEWSLETTER_ENABLED`.
+
 | Μεταβλητή | Τιμή |
 | --- | --- |
 | `SYNOPSI_SUBSCRIBE_URL` | Ο δημόσιος σύνδεσμος της φόρμας. Με την επόμενη έκδοση εμφανίζεται το κουμπί εγγραφής στη σελίδα. |

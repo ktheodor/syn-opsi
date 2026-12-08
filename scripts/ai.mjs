@@ -3,6 +3,7 @@ import { fold } from './stories.mjs';
 const openAiEndpoint = 'https://api.openai.com/v1/responses';
 const geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const defaultModels = { openai: 'gpt-5.4-mini', gemini: 'gemini-4-hydrogen' };
+const geminiFallbackModel = 'gemini-3.8-flash';
 
 const objectSchema = (properties) => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
@@ -30,6 +31,8 @@ const sectionInstructions = `Δώσε 1–2 προτάσεις για κάθε i
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 const providerError = (name, status) => Object.assign(new Error(`${name} HTTP ${status}`), { status });
+const stopAi = error => [401, 403, 404, 429].includes(error.status) || error.status >= 500
+  || error.code === 'GEMINI_RUN_BUDGET';
 
 function geminiRequestBudget(clock, sleep) {
   const minimumGap = 21_000; // Leave room between the first and fourth starts in a rolling minute.
@@ -39,7 +42,7 @@ function geminiRequestBudget(clock, sleep) {
 
   return async (retryDelay) => {
     if (attempts >= maximumAttempts) {
-      throw Object.assign(new Error('Συμπληρώθηκε το διαθέσιμο όριο κλήσεων Gemini για την έκδοση'), { status: 429 });
+      throw Object.assign(new Error('Συμπληρώθηκε το εσωτερικό όριο προσπαθειών της έκδοσης'), { code: 'GEMINI_RUN_BUDGET' });
     }
     const delay = Math.max(retryDelay, nextStart - clock());
     if (delay > 0) await sleep(delay);
@@ -73,7 +76,7 @@ async function requestOpenAi({ apiKey, model, transport, name, schema, instructi
   return JSON.parse(content);
 }
 
-async function requestGemini({ apiKey, model, transport, schema, instructions, input, maxTokens, reserveAttempt, retryDelay = 20_000, thinkingLevel = 'low' }) {
+async function requestGemini({ apiKey, geminiRoute, transport, schema, instructions, input, maxTokens, reserveAttempt, retryDelay = 20_000, thinkingLevel = 'low' }) {
   const request = {
     method: 'POST',
     headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
@@ -92,13 +95,26 @@ async function requestGemini({ apiKey, model, transport, schema, instructions, i
   };
 
   let response;
+  let sawOutage = false;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await reserveAttempt(attempt === 0 ? 0 : retryDelay);
-    response = await transport(`${geminiEndpoint}/${encodeURIComponent(model)}:generateContent`, { ...request, signal: AbortSignal.timeout(55_000) });
+    await reserveAttempt(attempt * retryDelay);
+    response = await transport(`${geminiEndpoint}/${encodeURIComponent(geminiRoute.model)}:generateContent`, { ...request, signal: AbortSignal.timeout(55_000) });
+    if (response.status === 503) {
+      sawOutage = true;
+      if (attempt < 2 && geminiRoute.model !== geminiFallbackModel) {
+        console.warn(`Gemini HTTP 503 (${geminiRoute.model}). Συνέχεια με ${geminiFallbackModel}.`);
+        geminiRoute.model = geminiFallbackModel;
+        geminiRoute.switchedForOutage = true;
+      }
+    }
     if (response.status !== 429 && response.status !== 503) break;
   }
 
-  if (!response.ok) throw providerError('Gemini', response.status);
+  if (!response.ok) {
+    const error = providerError('Gemini', response.status);
+    error.afterOutage = sawOutage || geminiRoute.switchedForOutage;
+    throw error;
+  }
   const data = await response.json();
   const candidate = data.candidates?.[0];
   if (candidate?.finishReason !== 'STOP') throw new Error('Η απάντηση AI δεν ολοκληρώθηκε');
@@ -290,9 +306,10 @@ export async function addAiSummaries(edition, evidence, {
   if (!apiKey?.trim()) return;
 
   const gemini = provider === 'gemini';
+  const selectedModel = model?.trim() || defaultModels[provider];
   const options = {
-    apiKey: apiKey.trim(), provider, model: model?.trim() || defaultModels[provider], transport, retryDelay, thinkingLevel,
-    ...(gemini ? { reserveAttempt: geminiRequestBudget(clock, sleep) } : {}),
+    apiKey: apiKey.trim(), provider, model: selectedModel, transport, retryDelay, thinkingLevel,
+    ...(gemini ? { geminiRoute: { model: selectedModel, switchedForOutage: false }, reserveAttempt: geminiRequestBudget(clock, sleep) } : {}),
   };
   let duplicatePass = true;
   edition.overviewParagraphs = [];
@@ -301,7 +318,7 @@ export async function addAiSummaries(edition, evidence, {
   } catch (error) {
     duplicatePass = false;
     console.warn(`AI · έλεγχος διπλοτύπων: ${error.message}`);
-    if (error.status === 429) return;
+    if (stopAi(error)) return error;
   }
   const available = edition.categories.filter(category => category.stories.length);
   if (!available.length) return;
@@ -310,28 +327,29 @@ export async function addAiSummaries(edition, evidence, {
     edition.overviewParagraphs = await summarizeEdition(available, evidence, options);
   } catch (error) {
     console.warn(`AI · γενική σύνοψη: ${error.message}`);
-    if (error.status === 429) return;
+    if (stopAi(error)) return error;
   }
 
   const results = [];
+  let failure;
 
   const batchSize = gemini ? 2 : 3;
   for (let index = 0; index < available.length; index += batchSize) {
     const batch = available.slice(index, index + batchSize);
     const groups = gemini ? [batch] : batch.map(category => [category]);
     const tasks = await Promise.allSettled(groups.map(group => summarizeSections(group, evidence, options)));
-    let quotaExhausted = false;
     for (const [position, task] of tasks.entries()) {
       if (task.status === 'fulfilled') results.push(...task.value);
       else {
-        quotaExhausted ||= task.reason.status === 429;
+        if (stopAi(task.reason)) failure ??= task.reason;
         console.warn(`AI · ${groups[position].map(category => category.name).join(' / ')}: ${task.reason.message}`);
       }
     }
-    if (quotaExhausted) break;
+    if (failure) break;
   }
 
   const used = edition.overviewParagraphs.length > 0 || results.some(result => result.used);
   const complete = duplicatePass && edition.overviewParagraphs.length === available.length && results.length === available.length && results.every(result => result.complete);
   if (used) edition.summaryMode = complete ? 'ai' : 'mixed';
+  return failure;
 }

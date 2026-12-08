@@ -312,16 +312,38 @@ test('Gemini: preserves section paragraphs and orders general paragraphs by cate
   ]);
 });
 
-test('Gemini: after repeat quota failures it publishes the RSS edition and skips later AI requests', async () => {
+test('Gemini: a confirmed quota rejection allows the RSS fallback and stops later AI requests', async () => {
   const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
   let calls = 0;
   const transport = async () => { calls += 1; return new Response('quota', { status: 429 }); };
-  await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport, retryDelay: 1, ...geminiClock() });
+  const failure = await addAiSummaries(edition, evidence, { provider: 'gemini', apiKey: 'free-key', transport, retryDelay: 1, ...geminiClock() });
+  assert.equal(failure.status, 429);
+  assert.equal(failure.afterOutage, false);
   assert.equal(edition.summaryMode, 'rss');
   assert.equal(calls, 3);
   const [story] = edition.categories.find(category => category.id === 'oikonomia').stories;
   assert.match(story.snippet, /Η πλατφόρμα Α21 θα δέχεται αιτήσεις/);
   assert.equal(story.sources.length, 1);
+});
+
+test('Gemini: an outage stops further stages and is not reported as a quota rejection', async () => {
+  const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
+  for (const fallbackStatus of [503, 429]) {
+    const calls = [];
+    const transport = async url => {
+      calls.push(url);
+      return new Response(null, { status: calls.length === 1 ? 503 : fallbackStatus });
+    };
+    const failure = await addAiSummaries(edition, evidence, {
+      provider: 'gemini', apiKey: 'fixture', transport, retryDelay: 1, ...geminiClock(),
+    });
+    assert.equal(failure.status, fallbackStatus);
+    assert.equal(failure.afterOutage, true);
+    assert.equal(edition.summaryMode, 'rss');
+    assert.deepEqual(calls.map(url => url.split('/').at(-1).split(':')[0]), [
+      'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.8-flash',
+    ]);
+  }
 });
 
 test('Gemini: keeps the general article and completed sections when later sections exhaust the quota', async () => {
@@ -443,12 +465,12 @@ function geminiEditionFixture(failedAttempts) {
   const { edition, evidence } = makeEdition(items, { now });
   const time = geminiClock();
   const calls = [];
-  const transport = async (_url, request) => {
+  const transport = async (url, request) => {
     const body = JSON.parse(request.body);
     const input = JSON.parse(body.contents[0].parts[0].text);
     const schema = body.generationConfig.responseJsonSchema.properties;
     const type = Array.isArray(input) && 'paragraphs' in schema ? 'general' : Object.keys(schema)[0];
-    calls.push({ time: time.clock(), type, size: input.sections?.length ?? 0 });
+    calls.push({ time: time.clock(), type, size: input.sections?.length ?? 0, model: url.split('/').at(-1).split(':')[0] });
     if (failedAttempts.includes(calls.length)) return new Response(null, { status: 503 });
     const summarize = (section) => ({
       categoryId: section.categoryId,
@@ -477,6 +499,8 @@ test('Gemini: retries share the request pace and never exceed nine attempts per 
   const { edition, calls, run } = geminiEditionFixture([1, 2, 4]);
   await run();
   assert.equal(calls.length, 9);
+  assert.equal(calls[0].model, 'gemini-4-hydrogen');
+  assert.ok(calls.slice(1).every(call => call.model === 'gemini-3.8-flash'));
   assert.ok(calls.every((call, index) => index === 0 || call.time - calls[index - 1].time >= 21_000));
   assert.equal(edition.overviewParagraphs.length, CATEGORIES.length);
   assert.equal(edition.summaryMode, 'mixed');

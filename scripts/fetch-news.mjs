@@ -33,14 +33,21 @@ if (!edition.digest.length) {
 edition.links = links;
 const subscribeUrl = httpsUrl(process.env.SYNOPSI_SUBSCRIBE_URL);
 if (subscribeUrl) edition.subscribeUrl = subscribeUrl;
-// Προτεραιότητα στο Gemini (διαθέτει δωρεάν επίπεδο)· αλλιώς OpenAI· αλλιώς μόνο αποσπάσματα RSS.
+// Στις προγραμματισμένες εκδόσεις χρησιμοποιείται το διαθέσιμο κλειδί AI.
 const provider = process.env.GEMINI_API_KEY?.trim() ? 'gemini' : 'openai';
-await addAiSummaries(edition, evidence, {
+const apiKey = useAi ? (provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY) : undefined;
+if (useAi && !apiKey?.trim()) throw new Error('Δεν έχει ρυθμιστεί κλειδί API για προγραμματισμένη σύνθεση.');
+
+const aiFailure = await addAiSummaries(edition, evidence, {
   provider,
-  apiKey: useAi ? (provider === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY) : undefined,
+  apiKey,
   model: provider === 'gemini' ? process.env.SYNOPSI_GEMINI_MODEL : process.env.SYNOPSI_OPENAI_MODEL,
   thinkingLevel: process.env.SYNOPSI_GEMINI_THINKING?.trim().toLowerCase() || undefined,
 });
+
+if (useAi && edition.summaryMode === 'rss' && (aiFailure?.status !== 429 || aiFailure.afterOutage)) {
+  throw new Error('Η σύνθεση AI δεν ήταν διαθέσιμη. Διατηρείται η προηγούμενη έκδοση μέχρι την επόμενη προγραμματισμένη προσπάθεια.');
+}
 
 const publicDirectory = new URL('../public/', import.meta.url);
 const pending = new URL(`news.${process.pid}.tmp`, publicDirectory);

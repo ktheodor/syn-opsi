@@ -46,7 +46,9 @@ const aiFailure = await addAiSummaries(edition, evidence, {
 });
 
 if (useAi && edition.summaryMode === 'rss' && (aiFailure?.status !== 429 || aiFailure.afterOutage)) {
-  throw new Error('Η σύνθεση AI δεν ήταν διαθέσιμη. Διατηρείται η προηγούμενη έκδοση μέχρι την επόμενη προγραμματισμένη προσπάθεια.');
+  if ([401, 403, 404].includes(aiFailure?.status)) throw aiFailure;
+  console.warn('::warning title=Αναβολή έκδοσης::Η σύνθεση AI δεν ήταν διαθέσιμη. Διατηρείται η προηγούμενη έκδοση μέχρι τον επόμενο προγραμματισμένο έλεγχο.');
+  process.exit(0);
 }
 
 const publicDirectory = new URL('../public/', import.meta.url);

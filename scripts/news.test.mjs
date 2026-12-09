@@ -19,6 +19,9 @@ test('scheduled attempts publish at most one edition in each Athens slot', () =>
   assert.equal(needed('2026-12-06T05:59:59Z', '2026-12-06T06:00:00Z'), true);
   assert.equal(needed('2026-12-06T06:01:00Z', '2026-12-06T06:07:00Z'), false);
   assert.equal(needed('2026-12-06T06:12:00Z', '2026-12-06T06:17:00Z'), false);
+  assert.equal(needed('2026-12-05T16:01:00Z', '2026-12-06T06:30:00Z'), true);
+  assert.equal(needed('2026-12-05T16:01:00Z', '2026-12-06T07:00:00Z'), true);
+  assert.equal(needed('2026-12-06T06:31:00Z', '2026-12-06T07:00:00Z'), false);
   assert.equal(needed('2026-12-06T06:12:00Z', '2026-12-06T16:00:00Z'), true);
   assert.equal(needed('2026-12-06T16:03:00Z', '2026-12-06T22:38:00Z'), false);
   assert.equal(needed('2026-12-06T22:38:00Z', '2026-12-07T06:00:00Z'), true);
@@ -341,7 +344,7 @@ test('Gemini: an outage stops further stages and is not reported as a quota reje
     assert.equal(failure.afterOutage, true);
     assert.equal(edition.summaryMode, 'rss');
     assert.deepEqual(calls.map(url => url.split('/').at(-1).split(':')[0]), [
-      'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.8-flash',
+      'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.5-flash-lite',
     ]);
   }
 });
@@ -458,7 +461,7 @@ const editionTitles = [
   'Η εθνική ομάδα προκρίθηκε στα προημιτελικά',
 ];
 
-function geminiEditionFixture(failedAttempts) {
+function geminiEditionFixture(failedAttempts, failureStatus = 503) {
   const items = CATEGORIES.map(({ id }, index) => ({
     ...article(editionTitles[index], index, id), description: `Το ρεπορτάζ δίνει πληροφορίες για το θέμα «${editionTitles[index]}».`,
   }));
@@ -471,7 +474,7 @@ function geminiEditionFixture(failedAttempts) {
     const schema = body.generationConfig.responseJsonSchema.properties;
     const type = Array.isArray(input) && 'paragraphs' in schema ? 'general' : Object.keys(schema)[0];
     calls.push({ time: time.clock(), type, size: input.sections?.length ?? 0, model: url.split('/').at(-1).split(':')[0] });
-    if (failedAttempts.includes(calls.length)) return new Response(null, { status: 503 });
+    if (failedAttempts.includes(calls.length)) return new Response(null, { status: failureStatus });
     const summarize = (section) => ({
       categoryId: section.categoryId,
       paragraphs: [`Η ενότητα ${section.category} καλύπτει τη βασική εξέλιξη του τομέα.`],
@@ -496,15 +499,28 @@ test('Gemini: a nine-section edition needs seven requests at no more than three 
 });
 
 test('Gemini: retries share the request pace and never exceed nine attempts per edition', async () => {
-  const { edition, calls, run } = geminiEditionFixture([1, 2, 4]);
+  const { edition, calls, run } = geminiEditionFixture([1, 2, 4], 429);
   await run();
   assert.equal(calls.length, 9);
-  assert.equal(calls[0].model, 'gemini-4-hydrogen');
-  assert.ok(calls.slice(1).every(call => call.model === 'gemini-3.8-flash'));
+  assert.ok(calls.every(call => call.model === 'gemini-4-hydrogen'));
   assert.ok(calls.every((call, index) => index === 0 || call.time - calls[index - 1].time >= 21_000));
   assert.equal(edition.overviewParagraphs.length, CATEGORIES.length);
   assert.equal(edition.summaryMode, 'mixed');
   assert.equal(edition.categories.filter(category => category.overviewParagraphs?.length === 1).length, 8);
+});
+
+test('Gemini: an unavailable general summary can render from AI-written section paragraphs', async () => {
+  const { edition, calls, run } = geminiEditionFixture([2, 3]);
+  await run();
+  assert.equal(edition.summaryMode, 'mixed');
+  assert.deepEqual(edition.overviewParagraphs, []);
+  assert.equal(calls[2].model, 'gemini-3.5-flash-lite');
+  assert.equal(calls.length, 8);
+  const paragraphs = generalParagraphs(edition.categories, edition);
+  assert.equal(paragraphs.length, CATEGORIES.length);
+  assert.ok(paragraphs.every(paragraph => /καλύπτει τη βασική εξέλιξη/.test(
+    typeof paragraph === 'string' ? paragraph : paragraph.continuation,
+  )));
 });
 
 test('the homepage shows one article and three headlines per category, with separate section and story routes', async () => {

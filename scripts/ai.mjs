@@ -3,7 +3,7 @@ import { fold } from './stories.mjs';
 const openAiEndpoint = 'https://api.openai.com/v1/responses';
 const geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const defaultModels = { openai: 'gpt-5.4-mini', gemini: 'gemini-4-hydrogen' };
-const geminiFallbackModel = 'gemini-3.8-flash';
+const geminiFallbackModel = 'gemini-3.5-flash-lite';
 
 const objectSchema = (properties) => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
@@ -31,7 +31,7 @@ const sectionInstructions = `Δώσε 1–2 προτάσεις για κάθε i
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 const providerError = (name, status) => Object.assign(new Error(`${name} HTTP ${status}`), { status });
-const stopAi = error => [401, 403, 404, 429].includes(error.status) || error.status >= 500
+const stopAi = error => [401, 403, 404, 429].includes(error.status)
   || error.code === 'GEMINI_RUN_BUDGET';
 
 function geminiRequestBudget(clock, sleep) {
@@ -95,24 +95,21 @@ async function requestGemini({ apiKey, geminiRoute, transport, schema, instructi
   };
 
   let response;
-  let sawOutage = false;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await reserveAttempt(attempt * retryDelay);
     response = await transport(`${geminiEndpoint}/${encodeURIComponent(geminiRoute.model)}:generateContent`, { ...request, signal: AbortSignal.timeout(55_000) });
     if (response.status === 503) {
-      sawOutage = true;
-      if (attempt < 2 && geminiRoute.model !== geminiFallbackModel) {
-        console.warn(`Gemini HTTP 503 (${geminiRoute.model}). Συνέχεια με ${geminiFallbackModel}.`);
-        geminiRoute.model = geminiFallbackModel;
-        geminiRoute.switchedForOutage = true;
-      }
+      geminiRoute.hadOutage = true;
+      if (geminiRoute.model === geminiFallbackModel || attempt === 2) break;
+      console.warn(`Gemini HTTP 503 (${geminiRoute.model}). Συνέχεια με ${geminiFallbackModel}.`);
+      geminiRoute.model = geminiFallbackModel;
     }
     if (response.status !== 429 && response.status !== 503) break;
   }
 
   if (!response.ok) {
     const error = providerError('Gemini', response.status);
-    error.afterOutage = sawOutage || geminiRoute.switchedForOutage;
+    error.afterOutage = geminiRoute.hadOutage;
     throw error;
   }
   const data = await response.json();
@@ -273,14 +270,14 @@ async function summarizeEdition(categories, evidence, options) {
     input: categories.map(category => ({
       categoryId: category.id,
       category: category.name,
-      topics: category.stories.slice(0, 3).map(({ id, title, snippet, needsHeadline }) => {
+      topics: category.stories.slice(0, 2).map(({ id, title, snippet, needsHeadline }) => {
         const coverage = evidence.get(id) ?? [];
         return {
           title: needsHeadline ? coverage[0]?.title ?? title : title,
-          summary: snippet || coverage[0]?.text || '',
+          summary: (snippet || coverage[0]?.text || '').slice(0, 420),
           coverage: coverage.slice(0, 2).map(source => ({
             publisher: source.publisher,
-            text: source.text.slice(0, 300),
+            text: source.text.slice(0, 200),
           })),
         };
       }),
@@ -309,7 +306,7 @@ export async function addAiSummaries(edition, evidence, {
   const selectedModel = model?.trim() || defaultModels[provider];
   const options = {
     apiKey: apiKey.trim(), provider, model: selectedModel, transport, retryDelay, thinkingLevel,
-    ...(gemini ? { geminiRoute: { model: selectedModel, switchedForOutage: false }, reserveAttempt: geminiRequestBudget(clock, sleep) } : {}),
+    ...(gemini ? { geminiRoute: { model: selectedModel, hadOutage: false }, reserveAttempt: geminiRequestBudget(clock, sleep) } : {}),
   };
   let duplicatePass = true;
   edition.overviewParagraphs = [];
@@ -341,7 +338,7 @@ export async function addAiSummaries(edition, evidence, {
     for (const [position, task] of tasks.entries()) {
       if (task.status === 'fulfilled') results.push(...task.value);
       else {
-        if (stopAi(task.reason)) failure ??= task.reason;
+        if (stopAi(task.reason) || task.reason.status >= 500) failure ??= task.reason;
         console.warn(`AI · ${groups[position].map(category => category.name).join(' / ')}: ${task.reason.message}`);
       }
     }

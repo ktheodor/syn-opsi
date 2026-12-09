@@ -1,9 +1,7 @@
 name: Refresh news
 on:
   schedule:
-    - cron: "0 8,18 * * *"
-      timezone: Europe/Athens
-    - cron: "17 8,18 * * *"
+    - cron: "0,30 * * * *"
       timezone: Europe/Athens
   workflow_dispatch:
 permissions: {}

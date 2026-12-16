@@ -12,7 +12,10 @@ const textSchema = { type: 'string' };
 const generalSchema = objectSchema({
   paragraphs: { type: 'array', items: objectSchema({ categoryId: textSchema, text: textSchema }) },
 });
-const duplicateSchema = objectSchema({ groups: { type: 'array', items: { type: 'array', items: textSchema } } });
+const selectionSchema = objectSchema({
+  groups: { type: 'array', items: { type: 'array', items: textSchema } },
+  highlights: { type: 'array', items: objectSchema({ categoryId: textSchema, storyIds: { type: 'array', items: textSchema } }) },
+});
 const sectionSchema = objectSchema({
   paragraphs: { type: 'array', items: textSchema },
   stories: { type: 'array', items: objectSchema({ id: textSchema, headline: textSchema, summary: textSchema }) },
@@ -26,7 +29,8 @@ const editorialRules = `
 Χρησιμοποίησε μόνο όσα τεκμηριώνονται από τα στοιχεία που δίνονται για το συγκεκριμένο θέμα. Γράφε με δικά σου λόγια. Κράτησε ακριβή τα πρόσωπα, τους φορείς, τις ημερομηνίες και τους αριθμούς. Απόδωσε εκτιμήσεις, καταγγελίες και αβεβαιότητα στο μέσο ή στον φορέα που τις διατυπώνει. Όταν πηγές διαφωνούν, απόδωσε τη διαφορά χωρίς να επιλέγεις ποια έχει δίκιο. Απόφυγε δραματοποίηση, γενικόλογες εισαγωγές, προτροπές, τίτλους μέσα στις παραγράφους και συνδέσμους.`;
 
 const bulletinStyle = 'Γράψε σαν γραπτό ειδησεογραφικό δελτίο, με σύντομες προτάσεις και φυσικές μεταβάσεις. Χρησιμοποίησε συνδετικές φράσεις όπως «Παράλληλα», «Στο μεταξύ» ή «Σε άλλη εξέλιξη» όπου ταιριάζουν, χωρίς να επαναλαμβάνεις την ίδια φράση. Χρησιμοποίησε «Ωστόσο» μόνο όταν υπάρχει πραγματική αντίθεση και μην υπονοείς σχέση ή αιτιότητα που δεν τεκμηριώνεται.';
-const sectionInstructions = `Δώσε 1–2 προτάσεις για κάθε id. Σύνθεσε τα κοινά και συμπληρωματικά στοιχεία των πηγών του ίδιου θέματος σε περίπου 30–55 λέξεις. Για κάθε θέμα με needsHeadline, γράψε και σύντομο τίτλο στο headline με δικά σου λόγια. Στα υπόλοιπα θέματα το headline είναι κενό. Επίστρεψε κάθε id ακριβώς μία φορά. Γράψε τη σύνοψη της ενότητας ως ένα σύντομο ειδησεογραφικό άρθρο που ξεκινά από τη σημαντικότερη είδηση. Χώρισέ το στο paragraphs σε έως τρεις διαδοχικές παραγράφους, με 1–2 προτάσεις σε καθεμία και φυσική ροή από τη μία στην άλλη. Δώσε βάρος στα θέματα του highlights. ${bulletinStyle}`;
+const articleInstructions = 'Όπου υπάρχει articleText, διάβασε πρώτα το σώμα του άρθρου και διασταύρωσε όσα αναφέρουν τα μέσα για το ίδιο γεγονός. Απόδωσε με δικά σου λόγια τι συνέβη, ποιον αφορά και μία συγκεκριμένη λεπτομέρεια ή συνέπεια που τεκμηριώνεται στο υλικό. Όταν διατίθεται μόνο σύντομο κείμενο από τη ροή, κράτησε μόνο τα στοιχεία που επιβεβαιώνει.';
+const sectionInstructions = `Γράψε μία αυτοτελή παράγραφο 2–3 προτάσεων για κάθε είδηση στα highlights, με περίπου 40–70 λέξεις όπου το υλικό το επιτρέπει. Για τα υπόλοιπα θέματα γράψε 1–2 προτάσεις. ${articleInstructions} Για κάθε θέμα με needsHeadline, γράψε και σύντομο τίτλο στο headline με δικά σου λόγια. Στα υπόλοιπα θέματα το headline είναι κενό. Επίστρεψε κάθε id ακριβώς μία φορά. Στο paragraphs γράψε τη σύνοψη της ενότητας ως συνεχές άρθρο, με μία παράγραφο ανά είδηση του highlights και με τη σειρά που έχουν δοθεί. Σύνδεσε τις παραγράφους με φυσικό τρόπο. ${bulletinStyle}`;
 
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -142,24 +146,25 @@ function uniquePublishers(entries, publisherFor) {
   });
 }
 
-async function mergeDuplicates(edition, evidence, options) {
+async function selectHighlights(edition, evidence, options) {
   const stories = edition.categories.flatMap(category => category.stories);
   if (stories.length < 2) return;
   const response = await requestJson({
     ...options,
     name: 'duplicate_topics',
-    schema: duplicateSchema,
-    instructions: 'Ομαδοποίησε μόνο τις καταχωρίσεις που περιγράφουν ακριβώς το ίδιο γεγονός, ακόμη κι αν έχουν διαφορετικό τίτλο ή βρίσκονται σε διαφορετικές ενότητες. Κάθε ομάδα περιέχει τουλάχιστον δύο id, με κάθε id σε έως μία ομάδα. Συσχέτισε είδηση, χρόνο και πρόσωπα ή τόπο. Ξεχώρισε διαφορετικούς αγώνες, διαφορετικές πληρωμές, διαφορετικά στάδια μιας διαδικασίας και μεταγενέστερες αντιδράσεις. Παράλειψε κάθε αβέβαιη αντιστοίχιση.',
-    input: stories.map(({ id, title, published, category, brief, needsHeadline }) => ({
-      id, title: needsHeadline ? evidence.get(id)?.[0]?.title ?? title : title, published, category, brief,
+    schema: selectionSchema,
+    instructions: 'Στο groups ομαδοποίησε μόνο τις καταχωρίσεις που περιγράφουν ακριβώς το ίδιο γεγονός, ακόμη κι αν έχουν διαφορετικό τίτλο ή βρίσκονται σε διαφορετικές ενότητες. Κάθε ομάδα περιέχει τουλάχιστον δύο id, με κάθε id σε έως μία ομάδα. Συσχέτισε είδηση, χρόνο και πρόσωπα ή τόπο. Ξεχώρισε διαφορετικούς αγώνες, διαφορετικές πληρωμές, διαφορετικά στάδια μιας διαδικασίας και μεταγενέστερες αντιδράσεις. Παράλειψε κάθε αβέβαιη αντιστοίχιση. Στο highlights δώσε έως τρία id ανά categoryId, από την πιο ενδιαφέρουσα είδηση προς τις επόμενες. Δώσε προτεραιότητα σε μια φρέσκια εξέλιξη που αφορά πολλούς, έχει σαφείς συνέπειες ή παρουσιάζει ιδιαίτερο ενδιαφέρον για το κοινό της ενότητας. Συνυπολόγισε πόσα διαφορετικά μέσα την καλύπτουν, αφήνοντας χώρο για τεκμηριωμένο ρεπορτάζ από ένα μέσο. Αγνόησε την υπερβολική διατύπωση των τίτλων, τις υποθέσεις, την αρθρογραφία γνώμης και τα θέματα ρουτίνας όπου υπάρχουν ουσιαστικότερες ειδήσεις. Διάλεξε ένα μόνο id για το ίδιο γεγονός και μόνο από την ενότητα στην οποία ανήκει.',
+    input: stories.map(({ id, title, published, category, brief, needsHeadline, sources }) => ({
+      id, title: needsHeadline ? evidence.get(id)?.[0]?.title ?? title : title, published, category,
+      brief: brief || evidence.get(id)?.[0]?.text.slice(0, 180) || '', publisherCount: sources.length,
     })),
-    maxTokens: 2500,
+    maxTokens: 3300,
   });
 
   const storyById = new Map(stories.map(story => [story.id, story]));
   const used = new Set();
-  const removed = new Set();
-  for (const ids of response.groups) {
+  const replacements = new Map();
+  for (const ids of response.groups ?? []) {
     const members = [...new Set(ids)].map(id => storyById.get(id));
     if (members.length < 2 || members.length > 10 || members.some(story => !story || used.has(story.id))) continue;
     const times = members.map(story => Date.parse(story.published));
@@ -181,15 +186,29 @@ async function mergeDuplicates(edition, evidence, options) {
     main.published = new Date(Math.max(...times)).toISOString();
     evidence.set(main.id, uniquePublishers(members.flatMap(story => evidence.get(story.id) ?? []), entry => entry.publisher).slice(0, 8));
     for (const story of members) used.add(story.id);
-    for (const story of duplicates) removed.add(story.id);
+    for (const story of duplicates) replacements.set(story.id, main.id);
   }
 
+  const highlights = new Map((response.highlights ?? []).filter(entry => Array.isArray(entry.storyIds))
+    .map(entry => [entry.categoryId, entry.storyIds]));
   for (const category of edition.categories) {
-    category.stories = category.stories.filter(story => !removed.has(story.id));
-    category.digest = category.stories.slice(0, 3).map(story => story.id);
+    category.stories = category.stories.filter(story => !replacements.has(story.id));
+    const availableIds = category.stories.map(story => story.id);
+    const ranked = (highlights.get(category.id) ?? []).slice(0, 3).map(id => replacements.get(id) ?? id)
+      .filter(id => availableIds.includes(id));
+    category.digest = [...new Set([...ranked, ...availableIds])].slice(0, 3);
   }
   edition.digest = edition.categories.filter(category => category.digest.length)
     .map(category => ({ categoryId: category.id, storyId: category.digest[0] }));
+}
+
+function storyCoverage(evidence, id, limit = 8, maxLength = 3400) {
+  const coverage = evidence.get(id) ?? [];
+  return [...coverage.filter(source => source.articleText), ...coverage.filter(source => !source.articleText)]
+    .slice(0, limit).map(({ publisher, title, text, articleText }) => ({
+      publisher, title, text: text.slice(0, maxLength),
+      ...(articleText ? { articleText: articleText.slice(0, maxLength) } : {}),
+    }));
 }
 
 function sectionInput(category, evidence) {
@@ -197,7 +216,9 @@ function sectionInput(category, evidence) {
     categoryId: category.id,
     category: category.name,
     highlights: category.digest,
-    stories: category.stories.map(({ id, title, needsHeadline }) => ({ id, title, needsHeadline: Boolean(needsHeadline), coverage: evidence.get(id) ?? [] })),
+    stories: category.stories.map(({ id, title, needsHeadline }) => ({
+      id, title, needsHeadline: Boolean(needsHeadline), coverage: storyCoverage(evidence, id),
+    })),
   };
 }
 
@@ -266,23 +287,20 @@ async function summarizeEdition(categories, evidence, options) {
     ...options,
     name: 'general_digest',
     schema: generalSchema,
-    instructions: `Γράψε ένα ενιαίο ειδησεογραφικό άρθρο για την αρχική σελίδα. Ξεκίνα αμέσως με την πρώτη σημαντική είδηση και κράτησε μόνο τις σημαντικότερες εξελίξεις από κάθε ενότητα. Επίστρεψε το άρθρο στο paragraphs, με μία παράγραφο 1–2 προτάσεων για κάθε ενότητα της εισόδου, στην ίδια σειρά. Κάθε παράγραφος περιέχει το categoryId της ενότητας και το text. Οι παράγραφοι θα διαβαστούν διαδοχικά ως ένα κοινό κείμενο, χωρίς ενδιάμεσους τίτλους ή λίστες. Σε κάθε αλλαγή ενότητας, ξεκίνα την παράγραφο με φράση που κατονομάζει τη νέα θεματική και δένει γραμματικά με την πρώτη πρόταση, όπως «Στα διεθνή νέα, …», «Όσον αφορά την οικονομία, …» ή «Περνώντας στην παιδεία, …». ${bulletinStyle}`,
+    instructions: `Γράψε ένα ενιαίο ειδησεογραφικό άρθρο για την αρχική σελίδα, με τη βασική είδηση από κάθε ενότητα. ${articleInstructions} Επίστρεψε το άρθρο στο paragraphs, με μία παράγραφο 2–3 σύντομων προτάσεων για κάθε είδηση της εισόδου, στην ίδια σειρά. Κάθε παράγραφος περιέχει το categoryId της ενότητας και το text. Οι παράγραφοι θα διαβαστούν διαδοχικά ως ένα κοινό κείμενο, χωρίς ενδιάμεσους τίτλους ή λίστες. Σε κάθε αλλαγή ενότητας, ξεκίνα την παράγραφο με φράση που κατονομάζει τη νέα θεματική και δένει γραμματικά με την πρώτη πρόταση, όπως «Στα διεθνή νέα, …», «Όσον αφορά την οικονομία, …» ή «Περνώντας στην παιδεία, …». ${bulletinStyle}`,
     input: categories.map(category => ({
       categoryId: category.id,
       category: category.name,
-      topics: category.stories.slice(0, 2).map(({ id, title, snippet, needsHeadline }) => {
+      topics: category.stories.filter(story => story.id === category.digest[0]).map(({ id, title, snippet, needsHeadline }) => {
         const coverage = evidence.get(id) ?? [];
         return {
           title: needsHeadline ? coverage[0]?.title ?? title : title,
           summary: (snippet || coverage[0]?.text || '').slice(0, 420),
-          coverage: coverage.slice(0, 2).map(source => ({
-            publisher: source.publisher,
-            text: source.text.slice(0, 200),
-          })),
+          coverage: storyCoverage(evidence, id, 2, 1500),
         };
       }),
     })),
-    maxTokens: 2200,
+    maxTokens: 2800,
   });
   const paragraphs = Array.isArray(result.paragraphs) ? result.paragraphs : [];
   const byCategory = new Map();
@@ -297,7 +315,8 @@ async function summarizeEdition(categories, evidence, options) {
 }
 
 export async function addAiSummaries(edition, evidence, {
-  apiKey, provider = 'openai', model, transport = fetch, retryDelay, thinkingLevel, clock = () => performance.now(), sleep = pause,
+  apiKey, provider = 'openai', model, transport = fetch, retryDelay, thinkingLevel,
+  readArticles, clock = () => performance.now(), sleep = pause,
 } = {}) {
   edition.summaryMode = 'rss';
   if (!apiKey?.trim()) return;
@@ -311,7 +330,7 @@ export async function addAiSummaries(edition, evidence, {
   let duplicatePass = true;
   edition.overviewParagraphs = [];
   try {
-    await mergeDuplicates(edition, evidence, options);
+    await selectHighlights(edition, evidence, options);
   } catch (error) {
     duplicatePass = false;
     console.warn(`AI · έλεγχος διπλοτύπων: ${error.message}`);
@@ -319,6 +338,14 @@ export async function addAiSummaries(edition, evidence, {
   }
   const available = edition.categories.filter(category => category.stories.length);
   if (!available.length) return;
+  if (readArticles) {
+    try {
+      const read = await readArticles(available, evidence, { provider });
+      console.log(`AI · διαθέσιμο κυρίως κείμενο από ${read} άρθρα για τις βασικές ειδήσεις.`);
+    } catch (error) {
+      console.warn(`AI · ανάγνωση άρθρων: ${error.message}`);
+    }
+  }
 
   try {
     edition.overviewParagraphs = await summarizeEdition(available, evidence, options);

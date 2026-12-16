@@ -201,6 +201,9 @@ export function makeEdition(items, { now = Date.now(), failed = 0, feedCount = 0
       publisher: article.source.name,
       title: article.title,
       text: article.evidence ?? article.description,
+      url: article.source.url,
+      articleBody: article.articleBody,
+      articlePage: article.articlePage,
     }));
     evidence.set(story.id, materials);
     return story;

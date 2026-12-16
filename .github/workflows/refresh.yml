@@ -59,6 +59,7 @@ jobs:
           SYNOPSI_RSS_PERMISSIONS: ${{ vars.SYNOPSI_RSS_PERMISSIONS }}
           SYNOPSI_SUBSCRIBE_URL: ${{ vars.SYNOPSI_SUBSCRIBE_URL || (vars.SYNOPSI_NEWSLETTER_ENABLED == 'true' && 'https://316383a5.sibforms.com/serve/MUIFACd25KEYgZ5bDTs-FWdDUm6yBiQRylWgnmRZX1DlXxy67MYMkt3L9VibvvgvyReBmIA4MwdEQpmcSzF_wzB3DcLmdLFAh9uPHqwWElwAlWr0c71IITljiwuWWR1zavSRXoqwk-wwJl_5bU2XLxxI_lc6xz61UUrp72m9KsZCw80s5l9E5VPV2oYGn5lfN6BS0gpH4mge7DPqpQ==') || '' }}
         run: |
+          npm ci --ignore-scripts --no-audit --no-fund
           mkdir -p "$SYNOPSI_HISTORY_DIR"
           if [[ -n "$PREVIOUS_EDITION" ]]; then
             cutoff=$(node --input-type=module -e 'import { MAX_AGE_HOURS } from "./scripts/feeds.mjs"; console.log(new Date(Date.now() - MAX_AGE_HOURS * 3600000).toISOString())')

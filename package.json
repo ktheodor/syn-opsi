@@ -5,5 +5,9 @@
   "scripts": {
     "build": "node scripts/fetch-news.mjs",
     "test": "node --test scripts/news.test.mjs"
+  },
+  "dependencies": {
+    "parse5": "8.0.1",
+    "robots-parser": "3.0.1"
   }
 }

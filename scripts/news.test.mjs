@@ -4,6 +4,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { generalParagraphs, sectionParagraphs, topStories } from '../public/edition-copy.js';
 import { addAiSummaries } from './ai.mjs';
+import { readHighlightedArticles } from './article-text.mjs';
 import { canUseScheduledAi, needsScheduledEdition } from './edition-slot.mjs';
 import { CATEGORIES, FEEDS, sourceConfig } from './feeds.mjs';
 import { httpsUrl, sendNewsletter, syncWelcomeTemplate } from './newsletter.mjs';
@@ -175,12 +176,68 @@ test('the RSS parser keeps body evidence internally and accepts the publisher of
   assert.deepEqual(parseFeed(xml.replace('www.kathimerini.gr', 'example.com'), feed, now), []);
 });
 
-test('the three permission-limited feeds are shown as links by default', () => {
+test('requested publishers are available as feeds or links with permission-limited feeds disabled by default', () => {
   const normal = sourceConfig();
-  assert.deepEqual(normal.links.filter(link => link.section !== 'thessaloniki').map(link => link.name), ['Alfavita', 'Gazzetta', 'News.gr']);
-  const permitted = sourceConfig(' alfavita, gazzetta ');
-  assert.equal(permitted.feeds.length, normal.feeds.length + 2);
-  assert.deepEqual(permitted.links.filter(link => link.section !== 'thessaloniki').map(link => link.name), ['News.gr']);
+  const permissioned = new Map([
+    ['Alfavita', 'paideia'], ['Gazzetta', 'athlitika'], ['News.gr', 'geniki'], ['BBC News', 'kosmos'],
+    ['Capital.gr', 'oikonomia'], ['MEGA', 'geniki'], ['ΣΚΑΪ', 'geniki'], ['Business Daily', 'oikonomia'],
+  ]);
+  for (const [name, section] of permissioned) {
+    assert.ok(normal.links.some(link => link.name === name && link.section === section));
+    assert.ok(!normal.feeds.some(feed => feed.name === name));
+  }
+  for (const name of ['Η Εφημερίδα των Συντακτών', 'Η Καθημερινή', 'HuffPost Greece', 'TVXS', 'The Press Project']) {
+    assert.equal(normal.feeds.filter(feed => feed.name === name).length, 1);
+  }
+  assert.ok(normal.links.some(link => link.name === 'ANT1 News' && link.section === 'geniki'));
+  const permitted = sourceConfig(' alfavita, BBC, capital ');
+  assert.deepEqual(permitted.feeds.slice(normal.feeds.length).map(feed => feed.name), ['Alfavita', 'BBC News', 'Capital.gr']);
+  assert.deepEqual(permitted.links, normal.links.filter(link => !['Alfavita', 'BBC News', 'Capital.gr'].includes(link.name)));
+});
+
+test('article reading respects crawler rules, extracts the article and keeps source text internal', async () => {
+  const paragraphs = [
+    'Το πρόγραμμα θα ξεκινήσει τη Δευτέρα και θα καλύψει όλες τις γραμμές του δικτύου.',
+    ...Array.from({ length: 5 }, (_, index) => `Στη φάση ${index + 1} θα εφαρμοστούν νέες ρυθμίσεις για τους επιβάτες και τους εργαζόμενους του φορέα.`),
+  ];
+  const body = `<html><nav>Στοιχεία πλοήγησης</nav><article><div itemprop="articleBody">${paragraphs.map(p => `<p>${p}</p>`).join('')}<aside><p>Διαφημιστικό κείμενο το οποίο βρίσκεται μέσα στο κυρίως άρθρο.</p></aside></div></article></html>`;
+  const source = (path, text = 'Σύντομη περιγραφή της ροής.') => ({ url: `https://news.example/${path}`, text, articlePage: true });
+  const evidence = new Map([
+    ['featured', [source('excluded'), source('readable')]],
+    ['paid', [source('paid')]],
+    ['blocked', [source('noai')]],
+    ['unselected', [source('unselected')]],
+  ]);
+  const calls = [];
+  const fetcher = async (url, options) => {
+    calls.push(url);
+    assert.equal(options.redirect, 'error');
+    let response = body;
+    if (url.endsWith('robots.txt')) response = 'User-agent: Google-Extended\nDisallow: /excluded\nUser-agent: *\nAllow: /';
+    if (url.endsWith('paid')) response = body.replace('<html>', '<html><script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":false}</script>');
+    const headers = { 'content-type': 'text/html', ...(url.endsWith('noai') ? { 'x-robots-tag': 'noai' } : {}) };
+    return new Response(response, { headers });
+  };
+  const read = await readHighlightedArticles([{ digest: ['featured', 'paid', 'blocked'] }], evidence, { fetcher, provider: 'gemini' });
+  assert.equal(read, 1);
+  assert.deepEqual(calls.sort(), ['noai', 'paid', 'readable', 'robots.txt'].map(path => `https://news.example/${path}`));
+  assert.equal(evidence.get('featured')[0].articleText, undefined);
+  assert.equal(evidence.get('featured')[1].articleText, paragraphs.join(' '));
+  assert.equal(evidence.get('paid')[0].articleText, undefined);
+  assert.equal(evidence.get('blocked')[0].articleText, undefined);
+});
+
+test('a body supplied by the feed can be read without opening the article page', async () => {
+  const articleBody = 'Ο φορέας ανακοίνωσε τις λεπτομέρειες για την έναρξη του νέου προγράμματος. '.repeat(7).trim();
+  const source = { url: 'https://news.example/story', articleBody };
+  const read = await readHighlightedArticles([{ digest: ['story'] }], new Map([['story', [source]]]), {
+    fetcher: async url => {
+      assert.equal(url, 'https://news.example/robots.txt');
+      return new Response('User-agent: *\nAllow: /');
+    },
+  });
+  assert.equal(read, 1);
+  assert.equal(source.articleText, articleBody);
 });
 
 test('the AI reads the five accounts and returns one story, one section digest and a general overview', async () => {
@@ -214,7 +271,10 @@ test('the AI reads the five accounts and returns one story, one section digest a
 
 test('without an API key the RSS edition works without contacting a model', async () => {
   const { edition, evidence } = makeEdition([article(deadlineTitles[0], 0)], { now });
-  await addAiSummaries(edition, evidence, { transport: () => assert.fail('Unexpected OpenAI request') });
+  await addAiSummaries(edition, evidence, {
+    transport: () => assert.fail('Unexpected OpenAI request'),
+    readArticles: () => assert.fail('Unexpected article request'),
+  });
   assert.equal(edition.summaryMode, 'rss');
   assert.equal(edition.digest.length, 1);
 });
@@ -260,6 +320,50 @@ function geminiClock() {
   let elapsed = 0;
   return { clock: () => elapsed, sleep: async (ms) => { elapsed += ms; } };
 }
+
+test('Gemini ranks distinct highlights before reading articles and uses the selected lead without extra calls', async () => {
+  const titles = ['Νέες πληρωμές για δικαιούχους', 'Απόφαση για την τιμή του φυσικού αερίου', 'Ενημέρωση για τις τραπεζικές προμήθειες', 'Συμφωνία για νέες επενδύσεις στο λιμάνι'];
+  const { edition, evidence } = makeEdition(titles.map((title, index) => article(title, index)), { now });
+  const economy = edition.categories.find(category => category.id === 'oikonomia');
+  const [first, second, third, lead] = economy.stories;
+  assert.ok(!economy.digest.includes(lead.id));
+  const confirmedFact = 'Η επένδυση θα γίνει σε δύο φάσεις και θα ξεκινήσει το ερχόμενο καλοκαίρι.';
+  let calls = 0;
+  const transport = async (_url, request) => {
+    calls++;
+    const body = JSON.parse(request.body);
+    const properties = body.generationConfig.responseJsonSchema.properties;
+    const input = JSON.parse(body.contents[0].parts[0].text);
+    if ('groups' in properties) {
+      return geminiReply({ groups: [], highlights: [{ categoryId: 'oikonomia', storyIds: [lead.id, lead.id, 'unknown'] }] });
+    }
+    if ('stories' in properties) {
+      assert.deepEqual(input.highlights, [lead.id, first.id, second.id]);
+      assert.equal(input.stories.find(story => story.id === lead.id).coverage[0].articleText, confirmedFact);
+      assert.equal(input.stories.find(story => story.id === third.id).coverage[0].articleText, undefined);
+      return geminiReply({
+        paragraphs: [confirmedFact],
+        stories: input.stories.map(({ id }) => ({ id, headline: '', summary: confirmedFact })),
+      });
+    }
+    assert.equal(input[0].topics.length, 1);
+    assert.equal(input[0].topics[0].title, lead.title);
+    assert.equal(input[0].topics[0].coverage[0].articleText, confirmedFact);
+    return geminiReply({ paragraphs: [{ categoryId: 'oikonomia', text: confirmedFact }] });
+  };
+  const readArticles = async (categories, materials) => {
+    assert.equal(calls, 1);
+    assert.deepEqual(categories[0].digest, [lead.id, first.id, second.id]);
+    materials.get(lead.id)[0].articleText = confirmedFact;
+    return 1;
+  };
+  await addAiSummaries(edition, evidence, { apiKey: 'fixture', provider: 'gemini', transport, readArticles, ...geminiClock() });
+  assert.equal(calls, 3);
+  assert.equal(edition.digest[0].storyId, lead.id);
+  assert.equal(lead.snippet, confirmedFact);
+  assert.equal(edition.summaryMode, 'ai');
+  assert.ok(!JSON.stringify(edition).includes('"articleText"'));
+});
 
 test('Gemini: preserves section paragraphs and orders general paragraphs by category', async () => {
   const items = deadlineTitles.map((title, index) => article(title, index));

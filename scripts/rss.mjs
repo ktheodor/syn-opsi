@@ -18,7 +18,7 @@ function decode(text) {
   });
 }
 
-function plainText(text) {
+export function plainText(text) {
   return decode(decode(text))
     .replace(/<!--[^]*?-->/g, ' ')
     .replace(/<(?:script|style|iframe)\b[^>]*>[^]*?<\/(?:script|style|iframe)\s*>/gi, ' ')
@@ -54,6 +54,7 @@ function categoryOf(item, url, feed, title) {
   const path = url.pathname.split('/').filter(Boolean).slice(0, -1);
   const labels = fields(item, 'category').map(value => fold(plainText(value)));
   if (path.some(value => /^(?:advertorial|sponsored|opinion|apopseis|stiles|blogs|english|gift-guide|podcasts?|videos)$/i.test(value))) return null;
+  if (labels.some(label => /^(?:αποψεισ|αρθρογραφια|γνωμεσ|opinion|advertorial|sponsored)$/u.test(label))) return null;
   const category = feed.category ?? [...path.reverse().map(fold), ...labels].map(value => categoryByLabel.get(value)).find(Boolean);
   if (category === 'thessaloniki') return category;
   const isLocal = thessalonikiPlaces.test(fold(title)) || labels.some(label => categoryByLabel.get(label) === 'thessaloniki');
@@ -84,10 +85,24 @@ export function parseFeed(xml, feed, now = Date.now()) {
       title, category, time, originalOnly: feed.originalOnly === true,
       description: description.split(' ').slice(0, 60).join(' '),
       evidence: material.split(' ').slice(0, 88).join(' '),
+      articleBody: body.split(' ').slice(0, 360).join(' '),
+      articlePage: feed.articlePage === true,
       source: { name: feed.name, url: link.href },
     });
   }
   return items;
+}
+
+export async function readText(body, limit) {
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let contents = '';
+  for await (const chunk of body) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) throw new Error('Η απάντηση ξεπερνά το όριο μεγέθους');
+    contents += decoder.decode(chunk, { stream: true });
+  }
+  return contents + decoder.decode();
 }
 
 async function fetchFeed(feed, now, fetcher) {
@@ -96,16 +111,7 @@ async function fetchFeed(feed, now, fetcher) {
     headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9', 'User-Agent': 'Synopsi/2.0 (RSS reader; links to original coverage)' },
   });
   if (!result.ok || !result.body) throw new Error(`HTTP ${result.status}`);
-
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let xml = '';
-  for await (const chunk of result.body) {
-    bytes += chunk.byteLength;
-    if (bytes > 5_000_000) throw new Error('Η ροή ξεπερνά τα 5 MB');
-    xml += decoder.decode(chunk, { stream: true });
-  }
-  return parseFeed(xml + decoder.decode(), feed, now);
+  return parseFeed(await readText(result.body, 5_000_000), feed, now);
 }
 
 export async function collectArticles({ now = Date.now(), fetcher = fetch, feeds = FEEDS } = {}) {

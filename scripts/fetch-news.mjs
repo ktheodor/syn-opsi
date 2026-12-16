@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { addAiSummaries } from './ai.mjs';
+import { readHighlightedArticles } from './article-text.mjs';
 import { canUseScheduledAi } from './edition-slot.mjs';
 import { sourceConfig } from './feeds.mjs';
 import { httpsUrl } from './newsletter.mjs';
@@ -41,6 +42,7 @@ if (useAi && !apiKey?.trim()) throw new Error('Δεν έχει ρυθμιστε�
 const aiFailure = await addAiSummaries(edition, evidence, {
   provider,
   apiKey,
+  readArticles: readHighlightedArticles,
   model: provider === 'gemini' ? process.env.SYNOPSI_GEMINI_MODEL : process.env.SYNOPSI_OPENAI_MODEL,
   thinkingLevel: process.env.SYNOPSI_GEMINI_THINKING?.trim().toLowerCase() || undefined,
 });
